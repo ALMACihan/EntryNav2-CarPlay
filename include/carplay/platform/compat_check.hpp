@@ -120,6 +120,18 @@ struct CompatCheckConfig {
     }
 };
 
+/// BMW's own app system inside iDrive. iDrive loads added apps, so also our menu, only when it is
+/// switched on in the head unit's coding. Found by the Android Auto project (Jiraiya43, #392) and
+/// seen on an F36 of 2017 (#58).
+enum IdriveAppSystem {
+    kIdriveAppsUnknown = 0,  // iDrive is not running, or its threads cannot be read
+    kIdriveAppsOff = 1,
+    kIdriveAppsOn = 2
+};
+
+/// Looks for the app system's thread in the running iDrive. Read-only; `proc_root` for tests.
+IdriveAppSystem idriveAppSystem(const std::string& proc_root = "/proc");
+
 /// OS/hardware probe interface isolated for fakeable host unit testing.
 class CompatSystemOps {
 public:
@@ -168,6 +180,8 @@ public:
                              bool& accessible_out,
                              bool& funcs_ok_out) = 0;
     virtual bool queryLockdownSsl(std::string& detail_out) = 0;
+
+    virtual IdriveAppSystem queryIdriveApps() { return kIdriveAppsUnknown; }
 
     /// alpha.10: bounded read of a small text file (udev rule content). Default: unreadable.
     virtual bool readTextFile(const std::string& /*path*/, size_t /*max_bytes*/,
@@ -232,6 +246,7 @@ public:
                              bool& accessible_out,
                              bool& funcs_ok_out);
     virtual bool queryLockdownSsl(std::string& detail_out);
+    virtual IdriveAppSystem queryIdriveApps();
     virtual bool isExecutableFile(const std::string& path);
     virtual bool readTextFile(const std::string& path, size_t max_bytes, std::string& out);
     virtual bool readFirewallRules(const std::string& binary, std::string& rules_out,

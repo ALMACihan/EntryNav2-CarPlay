@@ -297,32 +297,43 @@ void sleepMsCompat(int64_t ms) {
     }
 }
 
-bool processNameRunning(const char* name) {
-    DIR* proc = ::opendir("/proc");
-    if (proc == NULL) {
-        return false;
+/// The all-digit entries of `dir`: processes in /proc, threads in /proc/<pid>/task.
+void numberedEntries(const std::string& dir, std::vector<std::string>& out) {
+    DIR* d = ::opendir(dir.c_str());
+    if (d == NULL) {
+        return;
     }
-    bool found = false;
     struct dirent* ent = NULL;
-    while ((ent = ::readdir(proc)) != NULL) {
-        if (ent->d_name[0] < '0' || ent->d_name[0] > '9') {
-            continue;
-        }
-        std::vector<uint8_t> raw;
-        const std::string comm_path = std::string("/proc/") + ent->d_name + "/comm";
-        if (readFileBounded(comm_path, 128U, raw) == kFileReadOk && !raw.empty()) {
-            std::string comm(reinterpret_cast<const char*>(&raw[0]), raw.size());
-            while (!comm.empty() && (comm[comm.size() - 1U] == '\n' || comm[comm.size() - 1U] == '\r')) {
-                comm.erase(comm.size() - 1U);
-            }
-            if (comm == name) {
-                found = true;
-                break;
-            }
+    while ((ent = ::readdir(d)) != NULL) {
+        if (ent->d_name[0] >= '0' && ent->d_name[0] <= '9') {
+            out.push_back(ent->d_name);
         }
     }
-    ::closedir(proc);
-    return found;
+    ::closedir(d);
+}
+
+/// The name in `<dir>/comm`, or "" when it cannot be read.
+std::string readComm(const std::string& dir) {
+    std::vector<uint8_t> raw;
+    if (readFileBounded(joinPath(dir, "comm"), 128U, raw) != kFileReadOk || raw.empty()) {
+        return std::string();
+    }
+    std::string comm(reinterpret_cast<const char*>(&raw[0]), raw.size());
+    while (!comm.empty() && (comm[comm.size() - 1U] == '\n' || comm[comm.size() - 1U] == '\r')) {
+        comm.erase(comm.size() - 1U);
+    }
+    return comm;
+}
+
+bool processNameRunning(const char* name) {
+    std::vector<std::string> pids;
+    numberedEntries("/proc", pids);
+    for (size_t i = 0; i < pids.size(); ++i) {
+        if (readComm(joinPath("/proc", pids[i])) == name) {
+            return true;
+        }
+    }
+    return false;
 }
 #endif
 
@@ -667,6 +678,33 @@ bool PosixCompatSystemOps::queryUsbfs(const std::string& usbfs_dir,
     return accessible_out && writable_out;
 #endif
 }
+
+IdriveAppSystem idriveAppSystem(const std::string& proc_root) {
+#ifndef _WIN32
+    std::vector<std::string> pids;
+    numberedEntries(proc_root, pids);
+    for (size_t i = 0; i < pids.size(); ++i) {
+        const std::string process = joinPath(proc_root, pids[i]);
+        if (readComm(process) != "HmiMain3D") {
+            continue;
+        }
+        const std::string tasks = joinPath(process, "task");
+        std::vector<std::string> tids;
+        numberedEntries(tasks, tids);
+        for (size_t t = 0; t < tids.size(); ++t) {
+            if (readComm(joinPath(tasks, tids[t])) == "tHMI_Remoting") {
+                return kIdriveAppsOn;
+            }
+        }
+        return tids.empty() ? kIdriveAppsUnknown : kIdriveAppsOff;
+    }
+#else
+    (void)proc_root;
+#endif
+    return kIdriveAppsUnknown;
+}
+
+IdriveAppSystem PosixCompatSystemOps::queryIdriveApps() { return idriveAppSystem(); }
 
 bool PosixCompatSystemOps::isExecutableFile(const std::string& path) {
 #ifdef _WIN32
@@ -1120,6 +1158,22 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
                 report.add(kCompatLineOk, "hmi_abi", oss.str());
             }
         }
+    }
+
+    // 3b. Whether iDrive loads added apps. Never blocks: CarPlay itself runs without the menu.
+    switch (ops.queryIdriveApps()) {
+        case kIdriveAppsOn:
+            report.add(kCompatLineOk, "idrive_apps", "iDrive's app system is on");
+            break;
+        case kIdriveAppsOff:
+            report.add(kCompatLineWarn, "idrive_apps",
+                       "iDrive's app system is off in this unit's coding: the CarPlay menu will "
+                       "probably not appear in iDrive");
+            break;
+        default:
+            report.add(kCompatLineInfo, "idrive_apps",
+                       "not checked: iDrive is not running or cannot be read");
+            break;
     }
 
     // 4. ALPS Bluetooth & SPP compatibility report

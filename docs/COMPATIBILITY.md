@@ -87,7 +87,9 @@ An EntryNav2 prints a date-like number such as `202402191339`. Then run the proj
 carplayd --compat
 ```
 
-Lines starting with `@ok` are fine, `@info` is for your information, and a line starting with `@block` means: stop and ask, with the full output.
+Lines starting with `@ok` are fine, `@info` is for your information, `@warn` means that something may be missing but CarPlay can still be installed, and a line starting with `@block` means: stop and ask, with the full output.
+
+**`@warn|idrive_apps`: the CarPlay menu may not appear.** iDrive shows added apps only when BMW's own app system is switched on in the head unit's coding. A car sold without BMW Apps may have it off, as the F36 in the table below. This was found by the [Android Auto project](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/main/docs/INSTALLATION.md#troubleshooting).
 
 ## 6. Cars reported so far
 
@@ -101,7 +103,7 @@ The first row is the car the project is developed on. The others are what their 
 | F48 X1, 2019, unit without Wi-Fi | `202402191339` | not recorded | works over USB; a wireless dongle does not connect ([#72](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/72)) |
 | F39 X2, 2019, unit without Wi-Fi | not given | 10.25-inch, 1440×540 | works over USB ([discussion #74](https://github.com/oguzkarcan/EntryNav2-CarPlay/discussions/74)) |
 | F44 2 Series Gran Coupé, 2020 | `202012141616` | not recorded | works; arrows on its Ethernet cluster are being tested ([#73](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/73)) |
-| F36 4 Series, 2017 | `201701181802` | not recorded | CarPlay runs, but the CarPlay menu does not appear in iDrive on this early software ([#58](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/58)) |
+| F36 4 Series, 2017 | `201701181802` | not recorded | CarPlay runs, but the CarPlay menu does not appear in iDrive, whose app system is off ([#58](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/58)) |
 
 Not tried by anyone yet: a car with **factory CarPlay** already working.
 

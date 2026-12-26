@@ -295,6 +295,9 @@ public:
         return true;
     }
 
+    plat::IdriveAppSystem idrive_apps = plat::kIdriveAppsOn;
+    virtual plat::IdriveAppSystem queryIdriveApps() { return idrive_apps; }
+
     virtual bool queryLockdownSsl(std::string& detail_out) {
         if (!lockdown_ssl_ok) {
             detail_out = "libssl missing (fake)";
@@ -354,6 +357,57 @@ TEST_CASE(compatAllPassWithFakeOps) {
     CHECK(formatted.find("@info|mfi|") != std::string::npos);
     CHECK(!ops.mfi_query_called);
 }
+
+TEST_CASE(compatWarnsWhenIdriveLoadsNoAddedApps) {
+    const plat::IdriveAppSystem states[3] = {plat::kIdriveAppsUnknown, plat::kIdriveAppsOff,
+                                             plat::kIdriveAppsOn};
+    const plat::CompatLineLevel levels[3] = {plat::kCompatLineInfo, plat::kCompatLineWarn,
+                                             plat::kCompatLineOk};
+    for (size_t i = 0; i < 3U; ++i) {
+        FakeCompatSystemOps ops;
+        ops.idrive_apps = states[i];
+        plat::CompatCheckConfig cfg;
+        cfg.data_dir = "/tmp/nonexistent_carplay_data_compat_test";
+        const plat::CompatReport r = plat::runCompatChecks(cfg, &ops);
+        const plat::CompatLine* line = findLine(r, "idrive_apps");
+        REQUIRE(line != NULL);
+        CHECK_EQ(static_cast<int>(levels[i]), static_cast<int>(line->level));
+        CHECK_EQ(0, r.exitCode());  // CarPlay itself runs without the menu
+    }
+}
+
+#ifndef _WIN32
+TEST_CASE(idriveAppSystemIsReadFromIdrivesOwnThreads) {
+    const std::string root = makeTempDir("compat_proc");
+    CHECK_EQ(static_cast<int>(plat::kIdriveAppsUnknown),
+             static_cast<int>(plat::idriveAppSystem(root)));
+    const char* const files[4][2] = {{"/12/comm", "carplayd\n"},
+                                     {"/12/task/13/comm", "tHMI_Remoting\n"},  // another program
+                                     {"/70/comm", "HmiMain3D\n"},
+                                     {"/70/task/70/comm", "HmiMain3D\n"}};
+    for (size_t i = 0; i < 4U; ++i) {
+        const std::string path = root + files[i][0];
+        std::vector<std::string> args;
+        args.push_back("-p");
+        args.push_back(path.substr(0, path.rfind('/')));
+        std::string out;
+        plat::runCommand("mkdir", args, out, 5000);
+        REQUIRE(plat::writeFileAtomic(path, reinterpret_cast<const uint8_t*>(files[i][1]),
+                                      strlen(files[i][1])));
+    }
+    CHECK_EQ(static_cast<int>(plat::kIdriveAppsOff), static_cast<int>(plat::idriveAppSystem(root)));
+    std::vector<std::string> args;
+    args.push_back("-p");
+    args.push_back(root + "/70/task/91");
+    std::string out;
+    plat::runCommand("mkdir", args, out, 5000);
+    const std::string name = "tHMI_Remoting\n";
+    REQUIRE(plat::writeFileAtomic(root + "/70/task/91/comm",
+                                  reinterpret_cast<const uint8_t*>(name.data()), name.size()));
+    CHECK_EQ(static_cast<int>(plat::kIdriveAppsOn), static_cast<int>(plat::idriveAppSystem(root)));
+    removeTempDir(root);
+}
+#endif
 
 TEST_CASE(compatOptionalLibAndSymbolDoNotBlock) {
     FakeCompatSystemOps ops;
