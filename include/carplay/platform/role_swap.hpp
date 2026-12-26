@@ -92,6 +92,14 @@ std::vector<std::string> describeGffsUse(const std::string& proc, const std::str
 /// there now, or was already. `out` says what was done, empty when there was nothing to do. Only
 /// for a process with one thread.
 bool enterMountNamespace(const std::string& ns_path, std::string& out);
+/// "<proc>/<pid>/ns/mnt" of one process for every other mount namespace that has a `type` file
+/// system mounted on `dir`.
+std::vector<std::string> otherMountNamespaces(const std::string& proc, const std::string& dir,
+                                              const std::string& type);
+/// Mounts (`options` given) or unmounts (NULL) `dir` in another mount namespace. A child process
+/// goes there, the caller stays. 0 or errno.
+int changeMountInNamespace(const std::string& ns_path, const std::string& dir, const char* type,
+                           const char* options);
 
 }  // namespace role_swap
 

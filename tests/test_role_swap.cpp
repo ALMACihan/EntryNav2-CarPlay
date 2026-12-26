@@ -1123,6 +1123,69 @@ TEST_CASE(unmountReachesTheSystemsMountNamespace) {
     rmdir(dir);
 }
 
+// Issue #72, second log: with the system's mount gone, the copy in iDrive's mount namespace still
+// kept the module in use.
+TEST_CASE(otherNamespacesWithTheMountAreFoundOnce) {
+    FakeProc f;
+    const std::string ffs = "24 18 0:24 / /dev/ffs-carlife rw,relatime - functionfs carlife rw\n";
+    const std::string none = "18 1 0:5 / /dev rw - devtmpfs devtmpfs rw\n";
+    f.add("self", "rswap-helper", "mnt:[1]", ffs);
+    f.add("1", "systemd", "mnt:[1]", ffs);
+    f.add("259", "HmiMain3D", "mnt:[2]", none + ffs);
+    f.add("300", "carplayd", "mnt:[2]", none + ffs);
+    f.add("400", "other", "mnt:[3]", none);
+    f.add("500", "below", "mnt:[4]", "24 18 0:24 / /dev/ffs-carlife/x rw - functionfs carlife rw\n");
+    f.add("600", "type", "mnt:[5]", "24 18 0:24 / /dev/ffs-carlife rw - tmpfs none rw\n");
+    const std::vector<std::string> ns =
+        role_swap::otherMountNamespaces(f.proc, "/dev/ffs-carlife", "functionfs");
+    REQUIRE(ns.size() == 1U);
+    CHECK(ns[0] == f.proc + "/259/ns/mnt" || ns[0] == f.proc + "/300/ns/mnt");
+}
+
+// The real calls, with a tmpfs in place of FunctionFS. Needs CAP_SYS_ADMIN, else it is left out.
+TEST_CASE(mountIsRemovedInAnotherNamespaceAndPutBack) {
+    char dir[] = "/tmp/rswap-ns-XXXXXX";
+    REQUIRE(mkdtemp(dir) != NULL);
+    if (mount("none", dir, "tmpfs", 0, NULL) != 0) {
+        printf("  (left out: no right to mount)\n");
+        rmdir(dir);
+        return;
+    }
+    int ready[2], quit[2];
+    REQUIRE(pipe(ready) == 0 && pipe(quit) == 0);
+    const pid_t idrive = fork();
+    if (idrive == 0) {
+        close(quit[1]);
+        char c = unshare(CLONE_NEWNS) == 0 &&
+                 mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL) == 0 ? 1 : 0;
+        if (write(ready[1], &c, 1) != 1 || read(quit[0], &c, 1) != 0) {
+            _exit(1);
+        }
+        _exit(0);
+    }
+    char ok = 0;
+    CHECK(read(ready[0], &ok, 1) == 1 && ok == 1);
+    CHECK(umount(dir) == 0);  // what test build 2 did: only the system's mount
+    std::vector<std::string> ns = role_swap::otherMountNamespaces("/proc", dir, "tmpfs");
+    CHECK_EQ(static_cast<size_t>(1), ns.size());
+    if (ns.size() == 1U) {
+        CHECK_EQ(0, role_swap::changeMountInNamespace(ns[0], dir, "tmpfs", NULL));
+        CHECK(role_swap::otherMountNamespaces("/proc", dir, "tmpfs").empty());
+        CHECK_EQ(EINVAL, role_swap::changeMountInNamespace(ns[0], dir, "tmpfs", NULL));
+        CHECK_EQ(0, role_swap::changeMountInNamespace(ns[0], dir, "tmpfs", "mode=0770"));
+        CHECK_EQ(static_cast<size_t>(1), role_swap::otherMountNamespaces("/proc", dir, "tmpfs").size());
+        CHECK(umount(dir) != 0);  // this process never left its own namespace
+    }
+    CHECK_EQ(ENOENT, role_swap::changeMountInNamespace("/proc/self/ns/not-there", dir, "tmpfs", NULL));
+    close(quit[1]);
+    close(quit[0]);
+    close(ready[0]);
+    close(ready[1]);
+    int status = -1;
+    CHECK(waitpid(idrive, &status, 0) == idrive);
+    rmdir(dir);
+}
+
 TEST_CASE(gffsUseNamesProcessesAndMountsBelow) {
     FakeProc f;
     f.add("self", "rswap-helper", "mnt:[1]",

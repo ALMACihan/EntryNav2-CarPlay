@@ -275,6 +275,10 @@ bool isFfsPath(const std::string& path, const std::string& ffs_dir) {
            path.size() > slash + 3U && path[slash + 3U] >= '0' && path[slash + 3U] <= '9';
 }
 
+bool isNumber(const std::string& s) {
+    return !s.empty() && s.find_first_not_of("0123456789") == std::string::npos;
+}
+
 /// FunctionFS mounts, and anything mounted below ffs_dir, of one /proc/<pid>/mountinfo.
 std::string ffsMounts(const std::string& mountinfo, const std::string& ffs_dir) {
     std::string out;
@@ -409,6 +413,63 @@ bool enterMountNamespace(const std::string& ns_path, std::string& out) {
     return err == 0;
 }
 
+std::vector<std::string> otherMountNamespaces(const std::string& proc, const std::string& dir,
+                                              const std::string& type) {
+    std::vector<std::string> out;
+    std::vector<std::string> seen(1U, linkTarget(proc + "/self/ns/mnt"));
+    const std::vector<std::string> pids = entryNames(proc);
+    for (size_t i = 0U; i < pids.size(); ++i) {
+        const std::string path = proc + "/" + pids[i] + "/ns/mnt";
+        const std::string ns = isNumber(pids[i]) ? linkTarget(path) : std::string();
+        bool known = ns.empty();
+        for (size_t k = 0U; k < seen.size() && !known; ++k) {
+            known = seen[k] == ns;
+        }
+        if (known) {
+            continue;
+        }
+        const std::string mounts = readProcFile(proc + "/" + pids[i] + "/mountinfo");
+        if (mounts.empty()) {
+            continue;  // the process ended: another one of this namespace will do
+        }
+        seen.push_back(ns);
+        for (size_t pos = 0U; pos < mounts.size();) {
+            size_t end = mounts.find('\n', pos);
+            end = end == std::string::npos ? mounts.size() : end;
+            const std::string line = mounts.substr(pos, end - pos);
+            pos = end + 1U;
+            if (line.find(" " + dir + " ") != std::string::npos &&
+                line.find(" - " + type + " ") != std::string::npos) {
+                out.push_back(path);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+int changeMountInNamespace(const std::string& ns_path, const std::string& dir, const char* type,
+                           const char* options) {
+    const pid_t pid = fork();
+    if (pid < 0) {
+        return errno;
+    }
+    if (pid == 0) {
+        const int fd = open(ns_path.c_str(), O_RDONLY | O_CLOEXEC);
+        const bool ok = fd >= 0 && syscall(__NR_setns, fd, 0) == 0 &&
+                        (options != NULL ? mount("carlife", dir.c_str(), type, 0, options)
+                                         : umount(dir.c_str())) == 0;
+        _exit(ok ? 0 : errno);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return errno;
+        }
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : EINTR;
+}
+
 }  // namespace role_swap
 
 using namespace role_swap;
@@ -434,7 +495,15 @@ const size_t kMaxLogBytes = 512U * 1024U;
 
 enum { kEpIapIn = 1, kEpIapOut, kEpNcmInt, kEpNcmIn, kEpNcmOut };
 
+const int kMaxOtherNs = 4;
+
 struct Shared {  // supervisor <-> worker
+    char ffs_options[64];  // of the mount that was removed from the own mount namespace, or empty
+    volatile int other_ns_count;
+    struct {
+        char path[40];  // "/proc/<pid>/ns/mnt"
+        char id[40];    // "mnt:[...]", the pid can be gone or reused later
+    } other_ns[kMaxOtherNs];  // where the mount was removed as well
     volatile int module_changed;
     volatile int stock_module_was_loaded;
     volatile int mode_changed;
@@ -611,12 +680,75 @@ bool runModprobeGffs() {
     return true;
 }
 
+/// Owner and mode of the mounted FunctionFS as mount options, to mount it again the same way.
+void rememberFfsOptions() {
+    struct stat dir, ep0;
+    if (g_shared->ffs_options[0] == '\0' && stat(kStockFfsDir, &dir) == 0 &&
+        stat((std::string(kStockFfsDir) + "/ep0").c_str(), &ep0) == 0) {
+        snprintf(g_shared->ffs_options, sizeof(g_shared->ffs_options), "uid=%u,gid=%u,mode=0%o",
+                 static_cast<unsigned>(ep0.st_uid), static_cast<unsigned>(ep0.st_gid),
+                 static_cast<unsigned>((dir.st_mode | ep0.st_mode) & 0777U));
+    }
+}
+
+/// iDrive can run in a mount namespace with a copy of the system's /dev/ffs-carlife. Either of the
+/// two mounts keeps g_ffs in use (#72).
+void unmountInOtherNamespaces() {
+    const std::vector<std::string> ns = otherMountNamespaces("/proc", kStockFfsDir, "functionfs");
+    for (size_t i = 0; i < ns.size(); ++i) {
+        const std::string id = linkTarget(ns[i]);
+        const int err = changeMountInNamespace(ns[i], kStockFfsDir, "functionfs", NULL);
+        note("umount %s in mount namespace %s: %s", kStockFfsDir, id.c_str(),
+             err == 0 ? "ok" : strerror(err));
+        const int n = g_shared->other_ns_count;
+        if (err == 0 && n < kMaxOtherNs) {
+            snprintf(g_shared->other_ns[n].path, sizeof(g_shared->other_ns[n].path), "%s",
+                     ns[i].c_str());
+            snprintf(g_shared->other_ns[n].id, sizeof(g_shared->other_ns[n].id), "%s", id.c_str());
+            g_shared->other_ns_count = n + 1;
+        }
+    }
+}
+
+/// Puts the stock mounts back. udev mounts a reloaded module's FunctionFS, but only in the system's
+/// mount namespace, and not at all when the module stayed loaded.
+void restoreFfsMounts() {
+    if (!isModuleLoaded("g_ffs")) {
+        return;
+    }
+    const std::string ep0 = std::string(kStockFfsDir) + "/ep0";
+    if (g_shared->ffs_options[0] != '\0') {
+        for (int i = 0; i < 20 && g_shared->module_changed && access(ep0.c_str(), F_OK) != 0; ++i) {
+            sleepMs(100);
+        }
+        if (access(ep0.c_str(), F_OK) != 0) {
+            const int r = mount("carlife", kStockFfsDir, "functionfs", 0, g_shared->ffs_options);
+            note("mount %s again: %s", kStockFfsDir, r == 0 ? "ok" : strerror(errno));
+        }
+    }
+    // The kernel may allow only one FunctionFS mount per gadget; this copy then comes back with the
+    // next restart of the head unit.
+    for (int i = 0; i < g_shared->other_ns_count; ++i) {
+        const std::string path = g_shared->other_ns[i].path;
+        const std::string id = g_shared->other_ns[i].id;
+        if (linkTarget(path) != id) {
+            continue;
+        }
+        const int err = changeMountInNamespace(path, kStockFfsDir, "functionfs",
+                                               g_shared->ffs_options[0] != '\0'
+                                                   ? g_shared->ffs_options : "mode=0770");
+        note("mount %s again in mount namespace %s: %s", kStockFfsDir, id.c_str(),
+             err == 0 ? "ok" : strerror(err));
+    }
+}
+
 // The car's udev rules mount/unmount /dev/ffs-carlife on module add/remove; unmount first because a
 // mount holds a module reference.
 bool removeModule() {
     const std::string before = moduleUseCount(readProcFile("/proc/modules"), "g_ffs");
     std::vector<int> umounts;
     int err = 0;
+    rememberFfsOptions();
     for (int i = 0; i < 30; ++i) {
         umounts.push_back(umount(kStockFfsDir) == 0 ? 0 : errno);
         if (syscall(__NR_delete_module, "g_ffs", O_NONBLOCK) == 0 || errno == ENOENT) {
@@ -625,6 +757,9 @@ bool removeModule() {
             return true;
         }
         err = errno;
+        if (i % 10 == 0) {
+            unmountInOtherNamespaces();
+        }
         sleepMs(100);
     }
     note("cannot unload g_ffs: %s", strerror(err));
@@ -1295,6 +1430,7 @@ int supervise(const std::string& data_dir, bool local) {
             }
             unlink(kPatchedKo);
         }
+        restoreFfsMounts();
         sleepMs(1000);
         drainKernelLog(kmsg);
     }
