@@ -399,6 +399,21 @@ struct CliOverrides {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef __linux__
+    // The USB stick menu entries run in iDrive's mount namespace. Where that is not the system's own,
+    // a stick that was plugged in later is not mounted there: "No USB stick found" (#72).
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--copy-logs") == 0 || strcmp(argv[i], "--check-update") == 0 ||
+            strcmp(argv[i], "--install-update") == 0) {
+            std::string moved;
+            carplay::platform::role_swap::enterMountNamespace("/proc/1/ns/mnt", moved);
+            if (!moved.empty()) {
+                CARPLAY_LOG_INFO("daemon", "%s", moved.c_str());
+            }
+            break;
+        }
+    }
+#endif
     // alpha.9: vMOST route helper, spawned by carplayd itself (audio_route.hpp). libvmostclient
     // allows one connection per process and the daemon's belongs to EvoKnob. Nothing else of the
     // daemon starts here: no config, no crash guard, no hardware.
