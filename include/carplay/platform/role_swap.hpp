@@ -88,6 +88,11 @@ std::string summarizeErrnos(const std::vector<int>& results);
 std::vector<std::string> describeGffsUse(const std::string& proc, const std::string& sys,
                                          const std::string& ffs_dir);
 
+/// Moves this process into the mount namespace behind `ns_path` ("/proc/1/ns/mnt"). True when it is
+/// there now, or was already. `out` says what was done, empty when there was nothing to do. Only
+/// for a process with one thread.
+bool enterMountNamespace(const std::string& ns_path, std::string& out);
+
 }  // namespace role_swap
 
 /// `carplayd --role-swap-helper CTL IAP NCM DATA_DIR [FFS_DIR]`. FFS_DIR: FunctionFS already

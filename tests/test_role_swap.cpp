@@ -21,8 +21,12 @@ int main() { return 0; }  // the feature is Linux only
 
 #include <errno.h>
 #include <fcntl.h>
+#include <sched.h>
+#include <stdio.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace carplay;
@@ -1067,6 +1071,56 @@ TEST_CASE(gffsUseNamesAnotherMountNamespace) {
     CHECK_EQ(all.find("other mount"), all.rfind("other mount"));  // one line per namespace
     CHECK(all.find("no process has a file or directory of /dev/ffs-carlife open\n") !=
           std::string::npos);
+}
+
+TEST_CASE(sameMountNamespaceIsLeftAlone) {
+    std::string out = "x";
+    CHECK(role_swap::enterMountNamespace("/proc/self/ns/mnt", out));
+    CHECK_EQ(std::string(), out);
+    CHECK(!role_swap::enterMountNamespace("/proc/self/ns/not-there", out));
+    CHECK(out.find("No such file") != std::string::npos);
+}
+
+// Issue #72: carplayd sat in a mount namespace of its own. Its unmount worked there, but the
+// system's mount stayed and kept the module in use. Needs CAP_SYS_ADMIN, else it is left out.
+TEST_CASE(unmountReachesTheSystemsMountNamespace) {
+    char dir[] = "/tmp/rswap-ns-XXXXXX";
+    REQUIRE(mkdtemp(dir) != NULL);
+    if (mount("none", dir, "tmpfs", 0, NULL) != 0) {
+        printf("  (left out: no right to mount)\n");
+        rmdir(dir);
+        return;
+    }
+    const std::string marker = std::string(dir) + "/marker";
+    FILE* f = fopen(marker.c_str(), "w");
+    REQUIRE(f != NULL);
+    fclose(f);
+    char ns[64];
+    snprintf(ns, sizeof(ns), "/proc/%d/ns/mnt", static_cast<int>(getpid()));
+    const pid_t child = fork();
+    if (child == 0) {
+        if (unshare(CLONE_NEWNS) != 0 || mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
+            _exit(10);
+        }
+        if (umount(dir) != 0) {
+            _exit(11);
+        }
+        if (umount(dir) == 0) {
+            _exit(12);  // the car's log: ok once, then nothing left to unmount here
+        }
+        std::string out;
+        if (!role_swap::enterMountNamespace(ns, out) || out.find(": ok") == std::string::npos) {
+            _exit(13);
+        }
+        _exit(access(marker.c_str(), F_OK) != 0 ? 14 : umount(dir) != 0 ? 15 : 0);
+    }
+    int status = -1;
+    REQUIRE(waitpid(child, &status, 0) == child);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(0, WEXITSTATUS(status));
+    CHECK(access(marker.c_str(), F_OK) != 0);  // gone from the system's namespace as well
+    umount(dir);
+    rmdir(dir);
 }
 
 TEST_CASE(gffsUseNamesProcessesAndMountsBelow) {

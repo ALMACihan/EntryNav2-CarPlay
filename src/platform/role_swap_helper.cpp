@@ -390,6 +390,25 @@ std::vector<std::string> describeGffsUse(const std::string& proc, const std::str
     return out;
 }
 
+bool enterMountNamespace(const std::string& ns_path, std::string& out) {
+    out.clear();
+    const std::string own = linkTarget("/proc/self/ns/mnt");
+    const std::string wanted = linkTarget(ns_path);
+    if (!own.empty() && own == wanted) {
+        return true;
+    }
+    const int fd = open(ns_path.c_str(), O_RDONLY | O_CLOEXEC);
+    int err = fd < 0 ? errno : 0;
+    if (fd >= 0) {
+        if (syscall(__NR_setns, fd, 0) != 0) {
+            err = errno;
+        }
+        close(fd);
+    }
+    out = "mount namespace " + own + " -> " + wanted + ": " + (err == 0 ? "ok" : strerror(err));
+    return err == 0;
+}
+
 }  // namespace role_swap
 
 using namespace role_swap;
@@ -1332,6 +1351,15 @@ int roleSwapHelperMain(int argc, char** argv) {
     }
     g_shared = static_cast<Shared*>(m);
     openLog(data_dir);
+    if (!local) {
+        // carplayd can run in a mount namespace of its own. An unmount there leaves the system's
+        // mount of /dev/ffs-carlife alone, and that one keeps g_ffs in use (#72).
+        std::string moved;
+        enterMountNamespace("/proc/1/ns/mnt", moved);
+        if (!moved.empty()) {
+            note("%s", moved.c_str());
+        }
+    }
     return supervise(data_dir, local);
 }
 
