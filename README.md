@@ -1,5 +1,11 @@
 <div align="center">
 
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.2/EntryNav2-CarPlay-Installer-0.1.0-beta.2-windows-amd64.exe)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.2/EntryNav2-CarPlay-Installer-0.1.0-beta.2-macos-universal.dmg)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.2/EntryNav2-CarPlay-Installer-0.1.0-beta.2-linux-amd64.AppImage)
+
+<sub>Desktop app that installs CarPlay over an ENET cable. Needs open SSH access. Not tested in a car yet: [read this first](#desktop-app-not-tested-in-a-car-yet).</sub>
+
 <img src="docs/images/carplay-live.jpg" alt="Apple CarPlay running natively on a BMW F20 EntryNav2 iDrive screen" width="90%">
 
 # Apple CarPlay for BMW and MINI (EntryNav2 / EntryEvo)
@@ -43,6 +49,9 @@ No MMI box and no extra screen. Runs alongside the car's own Bluetooth and [`Ent
 |---|---|
 | **MEDIA**, two quick presses | Goes back to CarPlay while it is connected in the background |
 | **MENU** or **OPTION** | Leaves CarPlay and shows iDrive. CarPlay stays connected |
+| **MAP** or **NAV**, in CarPlay | Opens Apple Maps |
+| **MEDIA**, in CarPlay | Opens Now Playing |
+| **COM**, in CarPlay | Opens the iPhone's Phone app. During a call through the car's own Bluetooth it opens iDrive's phone page |
 | Previous and next on the radio panel | Changes the song, with *Car speakers* on |
 | Steering wheel thumbwheel, turned | Changes the song, one per turn, with *Car speakers* on: down for next, up for previous. During a call, and for 12 seconds after the telephone, MODE or voice button, it only scrolls the list in the instrument cluster |
 | Steering wheel thumbwheel, short press | Play or pause, with *Car speakers* on. While the cluster shows a list, it only picks from the list |
@@ -96,9 +105,13 @@ The development history is in [PROGRESS.md](PROGRESS.md).
 
 Park the car and leave the ignition on until the head unit has restarted.
 
-### Desktop app (in development)
+### Desktop app (not tested in a car yet)
 
-An app for Windows, macOS and Linux that installs CarPlay over the ENET cable without a terminal is in the works. It has not been tested in a car yet, so please use the steps below for now. See [docs/DESKTOP_INSTALLER.md](docs/DESKTOP_INSTALLER.md).
+An app for Windows, macOS and Linux that installs, updates and removes CarPlay over the ENET cable, without a terminal. It needs root SSH access that already works.
+
+**[Download Desktop installer 0.1.0-beta.2](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/installer-v0.1.0-beta.2)** · [Guide](docs/DESKTOP_INSTALLER.md)
+
+Nobody has tried it in a car yet. The steps below are the proven way.
 
 ### First install
 

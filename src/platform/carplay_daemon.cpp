@@ -1026,7 +1026,7 @@ void CarPlayDaemon::stepVisibility() {
                                            ? "trust_iphone"
                                            : (connectivity_.wiredGaveUp() ? "usb_error"
                                                                           : "connecting"));
-        control_.writeState(state_str, overlay);
+        control_.writeState(state_str, overlay, on_screen && pic.shown);
     }
 }
 
