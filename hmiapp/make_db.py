@@ -210,9 +210,9 @@ LANG_TEXTS = {
         62: "Occupato: riprova tra poco",
         63: "Installazione non riconosciuta",
         64: "Non in chiamata o in retromarcia",
-        65: "Chiavetta wireless",
+        65: "CarPlay Wireless",
         66: "Altoparlanti auto",
-        67: "Nav. nel quadro (sperimentale)",
+        67: "Navigatore nel cruscotto",
     },
     "tr": {
         2: "Apple CarPlay: Bağlanıyor...",
