@@ -160,7 +160,7 @@ bool takeMediaRecall(const char* path, int expected_pid, uint32_t now) {
     }
     removeFile(reading);
     return fields == 2 && pid > 1 && pid == expected_pid &&
-           static_cast<uint32_t>(now - at) <= 2000U;
+           static_cast<uint32_t>(now - at) <= kMediaRecallValidMs;
 }
 
 }  // namespace platform

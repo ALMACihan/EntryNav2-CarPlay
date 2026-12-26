@@ -2939,6 +2939,13 @@ bool pumpUntilShown(plat::CarPlayDaemon& daemon, SimPhone& phone, bool shown) {
 }
 #endif
 
+void doubleMedia(plat::CarPlayDaemon& daemon) {
+    for (int i = 0; i < 2; ++i) {
+        daemon.inputBridge()->handleHardKey(plat::kCcsKeyMedia, true, "MEDIA");
+        daemon.inputBridge()->handleHardKey(plat::kCcsKeyMedia, false, "MEDIA");
+    }
+}
+
 TEST_CASE(testCarPlayDaemonEndToEndIntegration) {
 #ifdef _WIN32
     return;
@@ -3378,6 +3385,32 @@ TEST_CASE(testCarPlayDaemonEndToEndIntegration) {
         CHECK_EQ(opens_before, hal.xsv_opens);
     }
 
+    // Issue #58: no plugin has spoken yet, so nobody takes the request of a double MEDIA press.
+    // carplayd brings CarPlay back itself, but only once the plugin would no longer have taken it.
+    daemon.inputBridge()->handleHardKey(plat::kCcsKeyMenu, true, "MENU");
+    daemon.inputBridge()->handleHardKey(plat::kCcsKeyMenu, false, "MENU");
+    CHECK(!daemon.isPictureShown());
+    doubleMedia(daemon);
+    pumpFor(daemon, phone, 1500);
+    CHECK(!daemon.isPictureShown());
+    CHECK(plat::pathExists(recall_file));
+    pumpFor(daemon, phone, 1500);
+    CHECK(daemon.isPictureShown());
+    CHECK(daemon.isFocusOwned());
+    CHECK(daemon.inputBridge()->owned());
+    CHECK(!plat::pathExists(recall_file));
+
+    // A request somebody else took (the tester's own script) is not acted on a second time.
+    daemon.inputBridge()->handleHardKey(plat::kCcsKeyMenu, true, "MENU");
+    daemon.inputBridge()->handleHardKey(plat::kCcsKeyMenu, false, "MENU");
+    CHECK(!daemon.isPictureShown());
+    doubleMedia(daemon);
+    CHECK(plat::removeFile(recall_file));
+    pumpFor(daemon, phone, 2600);
+    CHECK(!daemon.isPictureShown());
+    CHECK(plat::sendControl(ctrl_name, "show"));
+    CHECK(pumpUntilShown(daemon, phone, true));
+
     // Send "daynight 2" over EvoControl -> phone receives setNightMode(true)
     const size_t cmds_before_dn = phone.event_commands.size();
     CHECK(plat::sendControl(ctrl_name, "daynight 2"));
@@ -3491,6 +3524,12 @@ TEST_CASE(testCarPlayDaemonEndToEndIntegration) {
         recall_file.c_str(),
         static_cast<int>(getpid()),
         static_cast<uint32_t>(plat::monotonicMillis())));
+
+    // The plugin has spoken in this run: a request it leaves is its own business.
+    doubleMedia(daemon);
+    CHECK(plat::pathExists(recall_file));
+    pumpFor(daemon, phone, 2600);
+    CHECK(!daemon.isPictureShown());
 
     // Send "show" over EvoControl -> brings CarPlay back on screen and requests keyframe
     CHECK(plat::sendControl(ctrl_name, "show"));

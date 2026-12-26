@@ -224,6 +224,9 @@ CarPlayDaemon::CarPlayDaemon(const CarPlayDaemonConfig& config)
       splash_(),
       splash_shown_once_(false),
       media_press_(),
+      plugin_spoke_(false),
+      recall_pending_(false),
+      recall_since_ms_(0U),
       cmd_mu_(),
       cmd_queue_(),
       cmd_post_pending_(false),
@@ -1093,8 +1096,44 @@ bool CarPlayDaemon::stepReverseGear(int64_t now_ms) {
     return true;
 }
 
+void CarPlayDaemon::showCarPlay() {
+    focus_ = true;
+    asking_ = false;
+    stepVisibility();
+    if (server_ != NULL && server_->hasActiveSession()) {
+        server_->requestKeyFrame(110);
+    }
+}
+
+/// On units where the iDrive plugin does not load nobody takes the request of a double MEDIA press
+/// (#58). With a plugin that has spoken in this run everything stays with the plugin.
+void CarPlayDaemon::stepMediaRecall() {
+    if (!recall_pending_) {
+        return;
+    }
+    const int64_t now_mono_ms = monotonicMillis();
+    if (static_cast<uint32_t>(now_mono_ms) - recall_since_ms_ < kMediaRecallUnclaimedMs) {
+        return;
+    }
+    recall_pending_ = false;
+    if (plugin_spoke_ ||
+        !takeMediaRecall(config_.media_recall_file.c_str(), daemonPid(), recall_since_ms_)) {
+        return;
+    }
+    if (pdc_active_ || peerProjectionOnScreen(now_mono_ms) ||
+        !mediaRecallAllowed(hasActiveSession(), focus_, stopping_, in_call_, reverse_gear_)) {
+        return;
+    }
+    CARPLAY_LOG_INFO("input", "double MEDIA: no iDrive plugin took it, showing CarPlay");
+    showCarPlay();
+}
+
 void CarPlayDaemon::handleControlCommand(const ControlCommand& cmd) {
     const int64_t now_mono_ms = monotonicMillis();
+    if (cmd.verb == "gear" || cmd.verb == "call" || cmd.verb == "pdc" || cmd.verb == "popup" ||
+        cmd.verb == "drivemode" || cmd.verb == "daynight" || cmd.verb == "await") {
+        plugin_spoke_ = true;  // not "show" and "hide": people send those from their own scripts
+    }
     const uint32_t now_ms = static_cast<uint32_t>(now_mono_ms);
     if (cmd.verb == "show" || cmd.verb == "hide" || cmd.verb == "await" || cmd.verb == "quit" ||
         (cmd.verb == "call" && (cmd.arg != 0) != in_call_) ||
@@ -1106,12 +1145,7 @@ void CarPlayDaemon::handleControlCommand(const ControlCommand& cmd) {
     }
 
     if (cmd.verb == "show") {
-        focus_ = true;
-        asking_ = false;
-        stepVisibility();
-        if (server_ != NULL && server_->hasActiveSession()) {
-            server_->requestKeyFrame(110);
-        }
+        showCarPlay();
     } else if (cmd.verb == "hide") {
         focus_ = false;
         asking_ = false;
@@ -1275,6 +1309,7 @@ void CarPlayDaemon::stepGuidanceWatch(int64_t now_ms) {
 }
 
 void CarPlayDaemon::onTimer(uint32_t /*timer_id*/) {
+    stepMediaRecall();
     stepVisibility();
     stepAudioSource();
     const int st = static_cast<int>(connectivity_.state());
@@ -1805,7 +1840,9 @@ void CarPlayDaemon::onUiKey(CcsKey key, bool pressed, const char* name) {
         }
         if (media_press_.feed(pressed ? 1U : 0U, now_ms, allowed)) {
             if (!config_.media_recall_file.empty()) {
-                writeMediaRecall(config_.media_recall_file.c_str(), daemonPid(), now_ms);
+                recall_pending_ =
+                    writeMediaRecall(config_.media_recall_file.c_str(), daemonPid(), now_ms);
+                recall_since_ms_ = now_ms;
             }
         }
     }

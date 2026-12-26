@@ -173,6 +173,10 @@ bool writeMediaRecall(const char* path, int pid, uint32_t now);
 /// Atomically consumes a double-MEDIA recall request, returning true if `pid == expected_pid`
 /// and `now - at <= 2000`.
 bool takeMediaRecall(const char* path, int expected_pid, uint32_t now);
+static const uint32_t kMediaRecallValidMs = 2000U;
+/// The plugin polls once a second and takes nothing older than kMediaRecallValidMs. A request that
+/// is still there after this long has no plugin to take it (#58): carplayd acts on it itself.
+static const uint32_t kMediaRecallUnclaimedMs = kMediaRecallValidMs + 200U;
 
 }  // namespace platform
 }  // namespace carplay

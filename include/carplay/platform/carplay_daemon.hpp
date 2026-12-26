@@ -405,6 +405,8 @@ private:
 
     void drainControlQueue();
     bool stepReverseGear(int64_t now_ms);
+    void showCarPlay();
+    void stepMediaRecall();
     void applyDayNight(int val);
     void activateSessionFocus();
     bool ensureVideoStarted();
@@ -471,6 +473,9 @@ private:
     EvoSplash splash_;
     bool splash_shown_once_;
     MediaDoublePress media_press_;
+    bool plugin_spoke_;        // the iDrive plugin sent something only it sends
+    bool recall_pending_;      // a double MEDIA press was written for the plugin ...
+    uint32_t recall_since_ms_;  // ... at this time
 
     Mutex cmd_mu_;
     std::vector<ControlCommand> cmd_queue_;
