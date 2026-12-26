@@ -4838,6 +4838,22 @@ private:
 
 // Issue #51: with Car speakers the phone's Bluetooth is dropped once, and never after the car
 // refused its speakers.
+TEST_CASE(aDongleIsOfferedOnlyCallRatesForCalls) {
+    // Car logs of 2026-12-26 (#72): one dongle took 8000 Hz for every call from the full list and
+    // 32000 Hz from the list of call rates alone.
+    for (int dongle = 0; dongle < 2; ++dongle) {
+        const std::string dir = makeTempDir("daemon_dongle_calls");
+        plat::CarPlayDaemonConfig cfg = quietDaemonConfig(dir);
+        CHECK(!cfg.dongle_calls);
+        cfg.dongle_calls = dongle != 0;
+        plat::CarPlayDaemon daemon(cfg);
+        REQUIRE(daemon.start());
+        CHECK_EQ(dongle != 0, daemon.airplayConfig().call_at_call_rate);
+        daemon.stop();
+        removeTempDir(dir);
+    }
+}
+
 TEST_CASE(daemonDropsBluetoothUnlessTheCarRefusedItsSpeakers) {
     plat::DbusApi api;
     api.threads_init_default = &stubThreadsInit;

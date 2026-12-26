@@ -21,11 +21,16 @@ enum SpeakersSetting {
     kSpeakersForDongle = 2
 };
 
+/// Menu "Wireless dongle", whatever "Car speakers" says.
+inline bool wirelessDongleTicked(const std::string& data_dir) {
+    return pathExists(joinPath(data_dir, contract::kDongleFlagName));
+}
+
 inline SpeakersSetting carSpeakersSetting(const std::string& data_dir) {
     if (pathExists(joinPath(data_dir, contract::kSpeakersFlagName))) {
         return kSpeakersTicked;
     }
-    if (pathExists(joinPath(data_dir, contract::kDongleFlagName)) &&
+    if (wirelessDongleTicked(data_dir) &&
         !pathExists(joinPath(data_dir, contract::kSpeakersRefusedName))) {
         return kSpeakersForDongle;
     }

@@ -443,6 +443,7 @@ bool CarPlayDaemon::start() {
     // audioFormats/audioLatencies), so the iPhone keeps media and calls on its Bluetooth link and
     // BMW's own Bluetooth source plays them.
     airplay_config_.disable_audio_output = config_.audio_over_bluetooth;
+    airplay_config_.call_at_call_rate = config_.dongle_calls;
     if (config_.audio_over_bluetooth) {
         CARPLAY_LOG_INFO("audio", "audio route: audio_output=bluetooth: CarPlay audio not offered; "
                          "the iPhone keeps audio on Bluetooth (BMW BT source; the wired iAP2 "

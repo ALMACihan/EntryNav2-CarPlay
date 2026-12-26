@@ -607,6 +607,7 @@ TEST_CASE(wirelessDongleTurnsCarSpeakersOn) {
     REQUIRE(plat::writeFileAtomic(dongle, NULL, 0U));
     CHECK_EQ(static_cast<int>(plat::kSpeakersForDongle),
              static_cast<int>(plat::carSpeakersSetting(dir)));
+    CHECK(plat::wirelessDongleTicked(dir));
     // A car that does not give its speakers away is not asked at every start.
     REQUIRE(plat::writeFileAtomic(refused, NULL, 0U));
     CHECK_EQ(static_cast<int>(plat::kSpeakersOff), static_cast<int>(plat::carSpeakersSetting(dir)));
@@ -614,7 +615,9 @@ TEST_CASE(wirelessDongleTurnsCarSpeakersOn) {
     REQUIRE(plat::writeFileAtomic(ticked, NULL, 0U));
     CHECK_EQ(static_cast<int>(plat::kSpeakersTicked),
              static_cast<int>(plat::carSpeakersSetting(dir)));
+    CHECK(plat::wirelessDongleTicked(dir));  // with "Car speakers" ticked too
     plat::removeFile(dongle);
+    CHECK(!plat::wirelessDongleTicked(dir));
     plat::removeFile(refused);
     CHECK_EQ(static_cast<int>(plat::kSpeakersTicked),
              static_cast<int>(plat::carSpeakersSetting(dir)));

@@ -149,6 +149,9 @@ struct CarPlayDaemonConfig {
     /// Menu "Car speakers": be the audio source 24.70 ourselves (audio_source_helper.hpp) and play
     /// calls and Siri on the media route too. Needs audio_over_bluetooth = false.
     bool own_audio_source;
+    /// Menu "Wireless dongle": offer calls at call rates only (8, 16, 24 and 32 kHz). From the full
+    /// list a dongle took 8 kHz for every call, from this one 32 kHz (car logs of 2026-12-26, #72).
+    bool dongle_calls;
     /// Issue #47 (conf `release_bt_music`, default 0): with own_audio_source, drop every Bluetooth
     /// link of the car once per session when the iPhone asks for it (bt_music_release.hpp). Off
     /// since #51 is handled where it happens (sem_guard.hpp, evo_audio.hpp route_settle_ms).
@@ -216,6 +219,7 @@ struct CarPlayDaemonConfig {
           audio_over_bluetooth(false),
           vmost_audio_route(true),
           own_audio_source(false),
+          dongle_calls(false),
           release_bt_music(false),
           settings_restart_file(contract::kSettingsRestartFile),
           mic_config(),

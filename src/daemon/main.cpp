@@ -821,6 +821,7 @@ int main(int argc, char** argv) {
     // iDrive menu "Car speakers": CarPlay's own sound, played by the car itself.
     const carplay::platform::SpeakersSetting speakers =
         carplay::platform::carSpeakersSetting(cfg.data_dir);
+    cfg.dongle_calls = carplay::platform::wirelessDongleTicked(cfg.data_dir);
     if (speakers != carplay::platform::kSpeakersOff) {
         cfg.audio_over_bluetooth = false;
         cfg.vmost_audio_route = true;
