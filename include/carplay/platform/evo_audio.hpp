@@ -111,6 +111,13 @@ public:
     bool load(const char* library_path = kDefaultLibrary, std::string* error_out = NULL);
     void unload();
 
+    /// Adds the PCM `name` to the library's configuration in memory, for this process only: no file
+    /// of the car changes. Does so only when the car does not define it itself and does define
+    /// `needs`, the PCM it is made from. `definition` is asound.conf text. True: `name` is defined
+    /// now, by the car or by us (`added`). Not safe while another thread opens a PCM.
+    bool definePcm(const char* name, const char* needs, const char* definition, bool& added,
+                   std::string* error_out = NULL);
+
     bool loaded() const { return loaded_; }
     const AlsaApi& api() const { return api_; }
     const std::string& lastError() const { return last_error_; }

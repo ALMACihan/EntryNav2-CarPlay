@@ -833,6 +833,13 @@ int main(int argc, char** argv) {
         cfg.audio_config.call_gain_db = file_cfg.call_gain_db;
         // The car's hands-free unit is not in this call: its echo canceller is ours to replace.
         cfg.mic_config.echo_device = file_cfg.echo_cancel ? "barge_in" : "";
+        // Older software has the microphone and the loudspeaker signal but not this name for the
+        // two (#58, #69). The definition is that of newer software, found by frozturk to work there.
+        cfg.mic_config.echo_needs = "asymed";
+        cfg.mic_config.echo_definition =
+            "pcm.barge_in {\n\ttype plug\n\tslave.pcm \"asymed\"\n\tslave.channels 8\n"
+            "\tttable.0.0 1\n\tttable.1.2 1\n}\n";
+        cfg.mic_config.call_gain_db = file_cfg.mic_gain_db;
         // Any other output is silent here: wait for the route instead of falling back.
         cfg.audio_config.media_fallback_devices.clear();
         cfg.audio_config.route_open_retry_ms = 45000U;

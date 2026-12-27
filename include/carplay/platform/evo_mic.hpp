@@ -20,6 +20,8 @@
 namespace carplay {
 namespace platform {
 
+static const unsigned int kMaxMicGainDb = 20U;
+
 struct EvoMicConfig {
     std::string mic_device;   // default "mic1"
     unsigned int latency_us;  // default 100000 (100 ms)
@@ -33,9 +35,36 @@ struct EvoMicConfig {
     /// Microphone + loudspeaker reference (2 channels) for the echo canceller of a call.
     /// Default "" = calls use mic_device as it is.
     std::string echo_device;
+    /// Where the car does not define echo_device (software of 2018 and before, #58, #69): what to
+    /// define it as, and the car's PCM that takes. "" = never define it.
+    std::string echo_needs;
+    std::string echo_definition;
+    /// Calls only: raises the microphone by this many dB, peaks kept below full scale. Default 0.
+    unsigned int call_gain_db;
     SpeexApi speex;           // default: loaded from the head unit when first needed
 
     EvoMicConfig();
+};
+
+/// The microphone of one call: raises it, and measures how loud the speech is. Pure.
+class MicLevel {
+public:
+    explicit MicLevel(unsigned int gain_db);
+
+    /// Raises `samples` in place. A loud chunk gets less, so that its peak stays below -1 dBFS; the
+    /// full gain comes back slowly.
+    void process(int16_t* samples, size_t count);
+
+    /// The chunks loud enough to be speech, before and after the gain: RMS in dBFS. False: none.
+    bool speech(double& chunks, double& before_db, double& after_db) const;
+
+private:
+    double wanted_;
+    double now_;
+    unsigned long long loud_samples_;
+    unsigned long long loud_chunks_;
+    double sum_before_;
+    double sum_after_;
 };
 
 class EvoMic {

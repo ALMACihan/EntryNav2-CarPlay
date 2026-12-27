@@ -399,6 +399,65 @@ bool AlsaLoader::load(const char* library_path, std::string* error_out) {
 #endif
 }
 
+bool AlsaLoader::definePcm(const char* name, const char* needs, const char* definition,
+                           bool& added, std::string* error_out) {
+    added = false;
+    std::string why;
+#ifdef _WIN32
+    (void)name;
+    (void)needs;
+    (void)definition;
+    why = "ALSA is not supported on Windows";
+#else
+    typedef int (*UpdateFn)();
+    typedef int (*SearchFn)(void* config, const char* key, void** result);
+    typedef int (*InputOpenFn)(void** input, const char* text, ssize_t size);
+    typedef int (*InputCloseFn)(void* input);
+    typedef int (*ConfigLoadFn)(void* config, void* input);
+    UpdateFn update = NULL;
+    SearchFn search = NULL;
+    InputOpenFn input_open = NULL;
+    InputCloseFn input_close = NULL;
+    ConfigLoadFn config_load = NULL;
+    void* const top = lib_ != NULL ? dlsym(lib_, "snd_config") : NULL;
+    if (top == NULL) {
+        why = "the sound library has no snd_config";
+    } else if (resolveSymbol(lib_, "snd_config_update", update, why) &&
+               resolveSymbol(lib_, "snd_config_search", search, why) &&
+               resolveSymbol(lib_, "snd_input_buffer_open", input_open, why) &&
+               resolveSymbol(lib_, "snd_input_close", input_close, why) &&
+               resolveSymbol(lib_, "snd_config_load", config_load, why)) {
+        const std::string key = std::string("pcm.") + name;
+        const std::string needs_key = std::string("pcm.") + needs;
+        void* found = NULL;
+        void* input = NULL;
+        void* config = NULL;
+        if (update() < 0 || (config = *static_cast<void**>(top)) == NULL) {
+            why = "the sound configuration cannot be read";
+        } else if (search(config, key.c_str(), &found) >= 0) {
+            return true;
+        } else if (search(config, needs_key.c_str(), &found) < 0) {
+            why = "the car has no " + std::string(needs) + " either";
+        } else if (input_open(&input, definition, static_cast<ssize_t>(strlen(definition))) < 0 ||
+                   input == NULL) {
+            why = "no memory for the definition";
+        } else {
+            const int err = config_load(config, input);
+            input_close(input);
+            if (err >= 0 && search(config, key.c_str(), &found) >= 0) {
+                added = true;
+                return true;
+            }
+            why = "the library refused the definition";
+        }
+    }
+#endif
+    if (error_out != NULL) {
+        *error_out = why;
+    }
+    return false;
+}
+
 void AlsaLoader::unload() {
 #ifndef _WIN32
     if (lib_ != NULL) {

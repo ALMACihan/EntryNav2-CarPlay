@@ -13,8 +13,10 @@
 #include "carplay/platform/evo_mic.hpp"
 
 #include <errno.h>
+#include <math.h>
 #include <time.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -107,7 +109,7 @@ private:
 
 EvoMicConfig::EvoMicConfig()
     : mic_device("mic1"), latency_us(100000U), soft_resample(1), busy_retry_ms(500U), open_attempts(5U),
-      echo_device(), speex() {}
+      echo_device(), echo_needs(), echo_definition(), call_gain_db(0U), speex() {}
 
 struct EvoMic::Impl {
     EvoMicConfig config;
@@ -165,6 +167,7 @@ struct EvoMic::Impl {
                 return false;
             }
             api = loader.api();
+            defineEchoDevice();
         }
         if (!api.isCompleteCapture()) {
             CARPLAY_LOG_ERROR(kTag, "ALSA capture API incomplete");
@@ -199,6 +202,23 @@ struct EvoMic::Impl {
             MicScopedLock lock(sync);
             started = false;
             stats.capturing = false;
+        }
+    }
+
+    /// Before any stream is open: the configuration must not change under another thread.
+    void defineEchoDevice() {
+        if (config.echo_device.empty() || config.echo_definition.empty()) {
+            return;
+        }
+        bool added = false;
+        std::string why;
+        if (!loader.definePcm(config.echo_device.c_str(), config.echo_needs.c_str(),
+                              config.echo_definition.c_str(), added, &why)) {
+            CARPLAY_LOG_WARN(kTag, "calls will have no echo canceller: %s is missing in this car: %s",
+                             config.echo_device.c_str(), why.c_str());
+        } else if (added) {
+            CARPLAY_LOG_INFO(kTag, "%s is missing in this car, defined from its %s for carplayd only",
+                             config.echo_device.c_str(), config.echo_needs.c_str());
         }
     }
 
@@ -264,6 +284,19 @@ struct EvoMic::Impl {
         }
         delete echo;
         return NULL;
+    }
+
+    void logLevel(const MicLevel& level) const {
+        double part = 0.0;
+        double before = 0.0;
+        double after = 0.0;
+        if (level.speech(part, before, after)) {
+            CARPLAY_LOG_INFO(kTag, "call microphone: speech rms %.1f dBFS, sent %.1f dBFS "
+                             "(mic_gain_db=%u, %.0f chunks)", before, after, config.call_gain_db, part);
+        } else {
+            CARPLAY_LOG_INFO(kTag, "call microphone: no speech heard (mic_gain_db=%u)",
+                             config.call_gain_db);
+        }
     }
 
     static void logEcho(const EchoCanceller& echo) {
@@ -373,6 +406,7 @@ struct EvoMic::Impl {
             buf.resize(static_cast<size_t>(fpr) * read_ch);
             bool fatal_read_error = false;
             int zero_reads = 0;
+            MicLevel level(config.call_gain_db);
 
             for (;;) {
                 {
@@ -408,7 +442,7 @@ struct EvoMic::Impl {
                 }
                 zero_reads = 0;
 
-                const int16_t* pcm_out = &buf[0];
+                int16_t* pcm_out = &buf[0];
                 size_t sample_count = static_cast<size_t>(n) * ch;
                 if (echo != NULL) {
                     clean.clear();
@@ -418,6 +452,9 @@ struct EvoMic::Impl {
                     }
                     pcm_out = &clean[0];
                     sample_count = clean.size();
+                }
+                if (call) {
+                    level.process(pcm_out, sample_count);
                 }
 
                 bool deliver = false;
@@ -444,6 +481,9 @@ struct EvoMic::Impl {
             }
 
             api.snd_pcm_close(pcm);
+            if (call) {
+                logLevel(level);
+            }
             if (echo != NULL) {
                 logEcho(*echo);
                 delete echo;
@@ -464,6 +504,71 @@ struct EvoMic::Impl {
         }
     }
 };
+
+namespace {
+const double kFullScale = 32768.0;
+const double kMicPeak = 29204.0;       // -1 dBFS
+const double kSpeechRms = 103.6;       // -50 dBFS: below it a chunk is a pause
+const double kGainBack = 1.0593;       // +0.5 dB a chunk
+}  // namespace
+
+MicLevel::MicLevel(unsigned int gain_db)
+    : wanted_(pow(10.0, static_cast<double>(gain_db < kMaxMicGainDb ? gain_db : kMaxMicGainDb) /
+                                 20.0)),
+      now_(wanted_),
+      loud_samples_(0ULL),
+      loud_chunks_(0ULL),
+      sum_before_(0.0),
+      sum_after_(0.0) {}
+
+void MicLevel::process(int16_t* samples, size_t count) {
+    if (samples == NULL || count == 0U) {
+        return;
+    }
+    double peak = 0.0;
+    double before = 0.0;
+    for (size_t i = 0; i < count; ++i) {
+        const double v = static_cast<double>(samples[i]);
+        before += v * v;
+        peak = std::max(peak, fabs(v));
+    }
+    double after = before;
+    if (wanted_ > 1.0) {
+        const double from = now_;
+        double to = std::min(wanted_, now_ * kGainBack);
+        if (peak * to > kMicPeak) {
+            to = std::max(1.0, kMicPeak / peak);
+        }
+        // A cut is there at once, or the peak would be clipped; more gain fades in.
+        const double start = to < from ? to : from;
+        after = 0.0;
+        for (size_t i = 0; i < count; ++i) {
+            const double g = start + (to - start) * static_cast<double>(i + 1U) /
+                                         static_cast<double>(count);
+            const double v = std::min(32767.0, std::max(-32768.0, static_cast<double>(samples[i]) * g));
+            samples[i] = static_cast<int16_t>(floor(std::min(v + 0.5, 32767.0)));
+            after += v * v;
+        }
+        now_ = to;
+    }
+    if (before >= kSpeechRms * kSpeechRms * static_cast<double>(count)) {
+        loud_samples_ += count;
+        ++loud_chunks_;
+        sum_before_ += before;
+        sum_after_ += after;
+    }
+}
+
+bool MicLevel::speech(double& chunks, double& before_db, double& after_db) const {
+    chunks = static_cast<double>(loud_chunks_);
+    if (loud_samples_ == 0ULL) {
+        return false;
+    }
+    const double n = static_cast<double>(loud_samples_) * kFullScale * kFullScale;
+    before_db = 10.0 * log10(sum_before_ / n);
+    after_db = 10.0 * log10(sum_after_ / n);
+    return true;
+}
 
 EvoMic::EvoMic(const EvoMicConfig& config) : config_(config), impl_(new Impl(config)) {}
 

@@ -1355,6 +1355,43 @@ TEST_CASE(evoMicCancelsEchoOnlyInCalls) {
     CHECK_EQ(0, g_speex_live);
 }
 
+TEST_CASE(micLevelRaisesSpeechAndKeepsPeaks) {
+    double part = 0.0, before = 0.0, after = 0.0;
+    std::vector<int16_t> quiet(320, 0);
+    for (size_t i = 0; i < quiet.size(); ++i) {
+        quiet[i] = static_cast<int16_t>((i % 2U) ? 1000 : -1000);
+    }
+    const std::vector<int16_t> original = quiet;
+    plat::MicLevel same(0U);
+    same.process(&quiet[0], quiet.size());
+    CHECK(quiet == original);
+    REQUIRE(same.speech(part, before, after));
+    CHECK(std::fabs(before + 30.3) < 0.1 && std::fabs(after - before) < 0.01);
+
+    plat::MicLevel louder(12U);
+    louder.process(&quiet[0], quiet.size());
+    CHECK(quiet[319] > 3950 && quiet[319] < 4010);
+    REQUIRE(louder.speech(part, before, after));
+    CHECK(std::fabs(after - before - 12.0) < 0.1);
+    // A shout stays below full scale, and the gain comes back by steps, not at once.
+    std::vector<int16_t> shout(320, 20000);
+    louder.process(&shout[0], shout.size());
+    CHECK(shout[0] <= 29300 && shout[319] >= 29000);
+    quiet = original;
+    louder.process(&quiet[0], quiet.size());
+    CHECK(quiet[319] < 1700);
+    for (int i = 0; i < 60; ++i) {
+        quiet = original;
+        louder.process(&quiet[0], quiet.size());
+    }
+    CHECK(quiet[319] > 3950);
+
+    std::vector<int16_t> pause(320, 20);
+    plat::MicLevel none(12U);
+    none.process(&pause[0], pause.size());
+    CHECK(!none.speech(part, before, after));
+}
+
 TEST_CASE(evoMicCaptureRatesRecoveryAndRapidRestarts) {
     mockState().reset();
     {

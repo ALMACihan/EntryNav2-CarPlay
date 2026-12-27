@@ -9,6 +9,7 @@
 
 #include <sstream>
 
+#include "carplay/platform/evo_mic.hpp"
 #include "carplay/platform/file_util.hpp"
 #include "carplay/platform/usb_host.hpp"
 
@@ -290,6 +291,18 @@ bool loadDaemonConfigFile(const std::string& path,
                 return false;
             }
             out.echo_cancel = b;
+        } else if (key == "mic_gain_db") {
+            if (!parseUintRange(val, 0UL, static_cast<unsigned long>(kMaxMicGainDb), u)) {
+                error_out = path + ": invalid mic_gain_db (0..20)";
+                return false;
+            }
+            out.mic_gain_db = static_cast<uint32_t>(u);
+        } else if (key == "controller_touch") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for controller_touch";
+                return false;
+            }
+            out.controller_touch = b;
         } else if (key == "ddp_lend_back") {
             if (!parseBoolValue(val, b)) {
                 error_out = path + ": invalid boolean for ddp_lend_back";
@@ -550,6 +563,7 @@ void applyDaemonFileConfig(const DaemonFileConfig& file_cfg, CarPlayDaemonConfig
     daemon_cfg.enable_input = file_cfg.enable_input;
     daemon_cfg.enable_control = file_cfg.enable_control;
     daemon_cfg.touch_enabled = file_cfg.touch_enabled;
+    daemon_cfg.controller_touch = file_cfg.controller_touch;
     daemon_cfg.enable_volume_pill = file_cfg.volume_pill;
     daemon_cfg.oem_icon_visible = file_cfg.oem_icon_visible;
     daemon_cfg.oem_icon_path = file_cfg.oem_icon;

@@ -578,12 +578,16 @@ TEST_CASE(parsesCallGain) {
         }
     }
     CHECK(defaults.echo_cancel);
-    const std::string off = "echo_cancel=0\nrelease_bt_music=0\n";
+    CHECK(defaults.controller_touch);
+    CHECK_EQ(0U, defaults.mic_gain_db);
+    const std::string off = "echo_cancel=0\nrelease_bt_music=0\nmic_gain_db=9\ncontroller_touch=0\n";
     REQUIRE(plat::writeFileAtomic(conf, reinterpret_cast<const uint8_t*>(off.data()), off.size()));
     plat::DaemonFileConfig quiet;
     std::string why;
     CHECK(plat::loadDaemonConfigFile(conf, quiet, why));
     CHECK(!quiet.echo_cancel);
+    CHECK_EQ(9U, quiet.mic_gain_db);
+    CHECK(!quiet.controller_touch);
     plat::applyDaemonFileConfig(quiet, d);
     CHECK(!d.release_bt_music);
     const std::string on = "release_bt_music=1\n";
