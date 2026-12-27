@@ -4840,7 +4840,7 @@ private:
 // refused its speakers.
 TEST_CASE(aDongleIsOfferedOnlyCallRatesForCalls) {
     // Car logs of 2026-12-26 (#72): one dongle took 8000 Hz for every call from the full list and
-    // 32000 Hz from the list of call rates alone.
+    // 32000 Hz from the list of call rates alone. On 2026-12-27 it took 8000 Hz from that one too.
     for (int dongle = 0; dongle < 2; ++dongle) {
         const std::string dir = makeTempDir("daemon_dongle_calls");
         plat::CarPlayDaemonConfig cfg = quietDaemonConfig(dir);
@@ -4849,6 +4849,7 @@ TEST_CASE(aDongleIsOfferedOnlyCallRatesForCalls) {
         plat::CarPlayDaemon daemon(cfg);
         REQUIRE(daemon.start());
         CHECK_EQ(dongle != 0, daemon.airplayConfig().call_at_call_rate);
+        CHECK_EQ(dongle != 0, daemon.airplayConfig().without_8khz);
         daemon.stop();
         removeTempDir(dir);
     }

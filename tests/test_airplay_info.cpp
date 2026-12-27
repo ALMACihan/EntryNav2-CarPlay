@@ -384,6 +384,34 @@ TEST_CASE(callAtCallRateRestrictsTelephonyOnly) {
     CHECK_EQ(0x154, outFmt(nomic, 100, "telephony"));
 }
 
+TEST_CASE(without8KhzLeavesNoListWith8Khz) {
+    // Car log of 2026-12-27 (#72): the dongle took 8000 Hz from 0x154 too.
+    info::AirPlayConfig c = baseConfig();
+    c.microphone = true;
+    c.lpcm_only = true;
+    c.call_at_call_rate = true;
+    Value base;
+    REQUIRE(roundTrip(c, base));
+    c.without_8khz = true;
+    Value on;
+    REQUIRE(roundTrip(c, on));
+    CHECK_EQ(0x150, outFmt(on, 100, "telephony"));
+    CHECK_EQ(0x150, inFmt(on, 100, "telephony"));
+    const int64_t types[] = {100, 101, 100, 100, 100, 100, 100, 101};
+    const char* ats[] = {"compatibility", "compatibility", "default", "alert",
+                         "media", "telephony", "speechRecognition", "default"};
+    for (size_t k = 0; k < 8; ++k) {
+        CHECK_EQ(outFmt(base, types[k], ats[k]) & ~static_cast<int64_t>(0xc),
+                 outFmt(on, types[k], ats[k]));
+        const int64_t in = inFmt(base, types[k], ats[k]);
+        CHECK_EQ(in < 0 ? in : (in & ~static_cast<int64_t>(0xc)), inFmt(on, types[k], ats[k]));
+    }
+    c.microphone = false;
+    Value nomic;
+    REQUIRE(roundTrip(c, nomic));
+    CHECK_EQ(-1, inFmt(nomic, 100, "telephony"));
+}
+
 TEST_CASE(mainBufferedEntryOnlyWhenEnabled) {
     info::AirPlayConfig c = baseConfig();
     Value off;
