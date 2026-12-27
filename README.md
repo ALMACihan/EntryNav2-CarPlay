@@ -71,9 +71,9 @@ Try these while parked first.
 
 ## Screenshots
 
-| iDrive Media menu with Android Auto and CarPlay | CarPlay menu |
+| iDrive Media menu | CarPlay menu |
 | :---: | :---: |
-| ![Drawing of the iDrive Media menu with Android Auto and Apple CarPlay](docs/images/idrive-media-menu.svg) | ![Drawing of the CarPlay menu in iDrive](docs/images/idrive-carplay-menu.svg) |
+| <img src="docs/images/idrive-media-menu.svg" alt="Drawing of the iDrive Media menu with Android Auto and Apple CarPlay" width="380"> | <img src="docs/images/idrive-carplay-menu.svg" alt="Drawing of the CarPlay menu in iDrive" width="380"> |
 
 ## Quick start
 
