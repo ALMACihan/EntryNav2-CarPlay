@@ -3386,6 +3386,32 @@ TEST_CASE(callCatchesUpAfterTheSpeakersOpened) {
         }
         CHECK(b.droppedSamples() >= 700U * 16U);
     }
+    // The speakers take the first blocks out of the queue at once: what is left for late packets stays.
+    plat::CallBacklog first(16000U, 1U);
+    size_t left = 280U * 16U;
+    first.opened(left);
+    for (int i = 0; i < 5; ++i) {
+        left -= 320U;
+        CHECK_EQ(0U, static_cast<unsigned>(first.next(320U, left, false)));
+    }
+    while (left >= 320U) {
+        left -= 320U;
+        const size_t drop = first.next(320U, left, true);
+        if (drop == 0U) {
+            break;
+        }
+        left -= drop - 320U;
+    }
+    CHECK(left >= 40U * 16U);
+    // Too little to take out for a long time is no reason to cut into speech soon after it grew.
+    plat::CallBacklog grown(16000U, 1U);
+    grown.opened(0U);
+    size_t cut_after = 0U;
+    for (size_t i = 0; i < 400U && cut_after == 0U; ++i) {
+        const size_t queued = i < 200U ? 70U * 16U : 90U * 16U;
+        cut_after = grown.next(320U, queued, false) > 0U ? i : 0U;
+    }
+    CHECK(cut_after >= 200U + 100U);  // 2 s or more
     // A queue that runs empty between bursts is needed: nothing is taken out of it.
     plat::CallBacklog jitter(16000U, 1U);
     jitter.opened(0U);

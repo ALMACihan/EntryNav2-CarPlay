@@ -669,7 +669,7 @@ void CallBacklog::opened(size_t queued) {
 }
 
 size_t CallBacklog::next(size_t taken, size_t queued, bool quiet) {
-    if (excess_ >= taken && taken > 0U && quiet) {
+    if (excess_ >= taken && taken > 0U && quiet && queued >= samples(kKeepMs)) {
         excess_ -= taken;
         dropped_ += taken;
         return taken;
@@ -682,7 +682,7 @@ size_t CallBacklog::next(size_t taken, size_t queued, bool quiet) {
     // The queue never ran below least_: nothing needs that much of it.
     const size_t keep = samples(kKeepMs);
     excess_ = least_ > keep ? least_ - keep : 0U;
-    late_ = excess_ > 0U ? late_ + window_ : 0U;
+    late_ = excess_ >= taken ? late_ + window_ : 0U;
     least_ = static_cast<size_t>(-1);
     window_ = 0U;
     if (late_ < samples(kPatienceMs) || excess_ < taken) {
