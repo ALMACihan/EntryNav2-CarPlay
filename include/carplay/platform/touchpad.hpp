@@ -106,7 +106,7 @@ public:
     };
 
     TouchpadDrag()
-        : dragging_(false), zooming_(false), ending_(false), blocked_(false), knob_used_(false),
+        : dragging_(false), zooming_(false), ending_(false), blocked_(false), cut_(false), knob_used_(false),
           half_(0), zoom_base_(0), knob_ms_(0U), last_ms_(0U), start_ms_(0U), from_ms_(0U),
           way_ms_(0U), x_(0), y_(0), from_x_(0), from_y_(0), from_half_(0), to_x_(0), to_y_(0),
           to_half_(0), least_dx_(0), most_dx_(0) {}
@@ -119,6 +119,7 @@ public:
         if (ending_ && (isTouchpadZoom(g.gesture) || g.gesture == kTouchpadPan)) {
             out = lift();  // the next gesture is there already
             blocked_ = g.state != kTouchpadStart;
+            begin(now_ms);
             return out;
         }
         if (isTouchpadZoom(g.gesture)) {
@@ -127,6 +128,7 @@ public:
         if (zooming_ && g.gesture == kTouchpadPan && g.state == kTouchpadStart && g.fingers == 1U) {
             out = lift();  // a new finger: the end of the zoom was lost
             blocked_ = false;
+            begin(now_ms);
             return out;
         }
         if (g.gesture != kTouchpadPan || zooming_) {
@@ -134,8 +136,7 @@ public:
         }
         if (g.state == kTouchpadStart) {
             blocked_ = false;
-            start_ms_ = now_ms;
-            least_dx_ = most_dx_ = 0;
+            begin(now_ms);
         }
         const bool knob = knob_used_ && static_cast<uint32_t>(now_ms - knob_ms_) < kKnobMs;
         if (!knob) {
@@ -197,10 +198,17 @@ public:
     /// Ends the drag where it is; the rest of the gesture does nothing.
     Out stop() {
         blocked_ = true;
+        cut_ = cut_ || zooming_;
         return dragging() ? lift() : Out();
     }
 
 private:
+    void begin(uint32_t now_ms) {
+        start_ms_ = now_ms;
+        least_dx_ = most_dx_ = 0;
+        cut_ = false;
+    }
+
     Out lift() {
         Out out;
         if (zooming_) {
@@ -283,6 +291,7 @@ private:
     Out zoom(const TouchpadGesture& g, int width, int height, uint32_t now_ms) {
         const bool moves = g.state == kTouchpadStart || g.state == kTouchpadMove;
         const bool knob = knob_used_ && static_cast<uint32_t>(now_ms - knob_ms_) < kKnobMs;
+        cut_ = g.state == kTouchpadMove && (cut_ || knob);
         if (dragging_ || !moves || knob || width <= 0 || height <= 0) {
             blocked_ = true;  // one finger left over is no drag
             return dragging() ? lift() : Out();
@@ -298,6 +307,10 @@ private:
             y_ = height / 2;
             zoom_base_ = g.gesture == kTouchpadSpread ? most * 100 / 255 : most;
             half_ = zoom_base_;
+            if (cut_ && g.scale > 0U) {
+                zoom_base_ = zoom_base_ * 100 / g.scale;  // the rest of a zoom: from here on
+            }
+            cut_ = false;
             to_x_ = x_;
             to_y_ = y_;
             out.add(true, x_, y_ - half_, y_ + half_);
@@ -324,6 +337,7 @@ private:
     bool zooming_;
     bool ending_;    // the finger is gone; the one on the picture goes its last way
     bool blocked_;
+    bool cut_;       // the zoom reported now was interrupted
     bool knob_used_;
     int half_;       // of the way between the two fingers
     int zoom_base_;  // that at 100 percent

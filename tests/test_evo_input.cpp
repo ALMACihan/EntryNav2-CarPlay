@@ -4479,6 +4479,18 @@ TEST_CASE(touchpadOnlySwipesGoOnMoving) {
         CHECK_EQ(0, d.tick(1190U).n);
         CHECK_EQ(knob != 0 ? 0 : 2, d.feed(pad(move, 500, 0), 800, 480, 1250U).n);
     }
+    // A finger that is there again before the last steps are over swipes like any other.
+    D d;
+    d.feed(pad(start, 0, 0), 800, 480, 1000U);
+    d.feed(pad(move, 900, 0), 800, 480, 1080U);
+    d.feed(pad(end, 1200, 0), 800, 480, 1160U);
+    d.feed(pad(start, 0, 0), 800, 480, 1200U);
+    d.feed(pad(move, -500, 0), 800, 480, 1900U);
+    d.feed(pad(move, -1000, 0), 800, 480, 1980U - 80U);
+    d.tick(1980U);
+    D::Out o = d.feed(pad(end, -1000, 0), 800, 480, 1980U);
+    REQUIRE(o.n == 1);
+    CHECK(o.down[0]);  // still moving
 }
 
 TEST_CASE(touchpadIgnoresTapsTwoFingersAndTheHandOnTheKnob) {
@@ -4577,6 +4589,26 @@ TEST_CASE(touchpadTwoFingersZoom) {
     REQUIRE(o.n == 1);
     CHECK(!o.down[0]);
     CHECK_EQ(2, d.feed(pad(move, 500, 0), 800, 480, 31080U).n);
+    // A zoom that the hand on the controller, or a long rest, interrupted goes on from where the fingers
+    // are put down again: the map must not zoom by itself.
+    for (int rest = 0; rest < 2; ++rest) {
+        D f;
+        f.feed(zoomed(spread, start, 100U), 800, 480, 1000U);
+        f.feed(zoomed(spread, move, 200U), 800, 480, 1080U);
+        o = rest != 0 ? f.tick(1080U + D::kZoomLostMs) : f.knobUsed(1100U);
+        REQUIRE(o.n == 1);
+        CHECK(!o.down[0]);
+        const uint32_t again = rest != 0 ? 9000U : 1100U + D::kKnobMs + 50U;
+        f.feed(zoomed(spread, move, 204U), 800, 480, again - 600U);
+        o = f.feed(zoomed(spread, move, 205U), 800, 480, again);
+        o = f.tick(again + D::kSmoothMs);
+        CHECK(o.n == 0 || (o.down[0] && o.y[0] >= 240 - 80));
+        CHECK(f.dragging());
+        f.feed(zoomed(spread, move, 246U), 800, 480, again + 80U);  // a fifth farther apart
+        o = f.tick(again + 80U + D::kSmoothMs);
+        REQUIRE(o.n == 1);
+        CHECK(o.y[0] <= 240 - 85 && o.y[0] >= 240 - 95);
+    }
     // An end alone is no zoom.
     D e;
     CHECK_EQ(0, e.feed(pad(end, 0, 0, 2U, spread), 800, 480, 100U).n);
