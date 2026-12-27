@@ -101,6 +101,16 @@ double rmsOf(uint64_t sum_sq, uint64_t samples) {
     return samples == 0U ? 0.0 : sqrt(static_cast<double>(sum_sq) / static_cast<double>(samples));
 }
 
+/// Nobody is speaking in this block.
+bool isPause(const int16_t* samples, size_t count) {
+    uint64_t sum = 0U;
+    for (size_t i = 0; i < count; ++i) {
+        const int32_t v = samples[i];
+        sum += static_cast<uint32_t>(v * v);
+    }
+    return sum < kCallActiveMeanSquare * count;
+}
+
 // A call, not Siri (which shares the telephony role).
 bool isCallStream(const AudioStreamId& id) { return toLowerAscii(id.audio_type) == "telephony"; }
 
@@ -271,6 +281,12 @@ struct PcmRingBuffer {
         }
         count += incoming_samples;
         return dropped_frames;
+    }
+
+    void dropFrames(size_t frames, unsigned int channels) {
+        const size_t n = std::min(frames * channels, count / channels * channels);
+        head = (head + n) % buf.size();
+        count -= n;
     }
 
     size_t popFrames(size_t max_frames, unsigned int channels, std::vector<int16_t>& out) {
@@ -634,6 +650,51 @@ double CallLevels::medianDb(const uint64_t* bins) {
     return -99.0;
 }
 
+CallBacklog::CallBacklog(unsigned int sample_rate, unsigned int channels)
+    : per_second_(static_cast<size_t>(sample_rate) * channels),
+      excess_(0U),
+      least_(static_cast<size_t>(-1)),
+      window_(0U),
+      late_(0U),
+      dropped_(0U) {}
+
+size_t CallBacklog::samples(unsigned ms) const { return per_second_ * ms / 1000U; }
+
+void CallBacklog::opened(size_t queued) {
+    const size_t keep = samples(kKeepMs);
+    excess_ = queued > keep ? queued - keep : 0U;
+    least_ = static_cast<size_t>(-1);
+    window_ = 0U;
+    late_ = 0U;
+}
+
+size_t CallBacklog::next(size_t taken, size_t queued, bool quiet) {
+    if (excess_ >= taken && taken > 0U && quiet) {
+        excess_ -= taken;
+        dropped_ += taken;
+        return taken;
+    }
+    least_ = std::min(least_, queued);
+    window_ += taken;
+    if (window_ < samples(kWindowMs)) {
+        return 0U;
+    }
+    // The queue never ran below least_: nothing needs that much of it.
+    const size_t keep = samples(kKeepMs);
+    excess_ = least_ > keep ? least_ - keep : 0U;
+    late_ = excess_ > 0U ? late_ + window_ : 0U;
+    least_ = static_cast<size_t>(-1);
+    window_ = 0U;
+    if (late_ < samples(kPatienceMs) || excess_ < taken) {
+        return 0U;
+    }
+    const size_t drop = excess_;
+    excess_ = 0U;
+    late_ = 0U;
+    dropped_ += drop;
+    return drop;
+}
+
 CallGain::CallGain(unsigned int gain_db, unsigned int sample_rate, unsigned int channels)
     : base_db_(static_cast<float>(gain_db < kMaxCallGainDb ? gain_db : kMaxCallGainDb)),
       channels_(channels > 0U ? channels : 1U),
@@ -864,6 +925,8 @@ struct EvoAudioSink::Impl {
         const bool is_music;            // audio_type "media": level measured, samples untouched
         CallGain call_gain;             // worker thread only, new for every call
         CallLevels levels;              // worker thread only
+        CallBacklog backlog;            // worker thread only
+        uint64_t underruns;             // worker thread only
         CarVolume volume_start[2];      // main, other
 
         StreamEntry(const AudioStreamId& sid,
@@ -908,7 +971,9 @@ struct EvoAudioSink::Impl {
               is_call(isCallStream(sid)),
               is_music(toLowerAscii(sid.audio_type) == "media"),
               call_gain(call_gain_db, rate, src_ch),
-              levels() {
+              levels(),
+              backlog(rate, src_ch),
+              underruns(0U) {
             ring.reset(ring_samples);
         }
 
@@ -1372,7 +1437,7 @@ struct EvoAudioSink::Impl {
                          "%u dB (applied %.1f, %.1f..%.1f), played %.1f s (speech %.1f s); in peak "
                          "%.1f rms %.1f median %.0f dBFS, out peak %.1f rms %.1f median %.0f dBFS, "
                          "limited %llu samples (%.1f%%); music before rms %.1f dBFS; car volume "
-                         "%s, other %s",
+                         "%s, other %s; left out %.0f ms to catch up, %llu underruns",
                          static_cast<int>(e->id.type), e->target_rate, e->src_channels,
                          e->device_name.c_str(), e->target_channels, static_cast<unsigned>(route),
                          config.call_gain_db < kMaxCallGainDb ? config.call_gain_db : kMaxCallGainDb,
@@ -1388,7 +1453,9 @@ struct EvoAudioSink::Impl {
                          100.0 * static_cast<double>(l.limited_samples) / active,
                          dbfs(sqrt(music_mean_square)),
                          volumeText(e->volume_start[0], now[0]).c_str(),
-                         volumeText(e->volume_start[1], now[1]).c_str());
+                         volumeText(e->volume_start[1], now[1]).c_str(),
+                         1000.0 * static_cast<double>(e->backlog.droppedSamples()) / per_sec,
+                         static_cast<unsigned long long>(e->underruns));
     }
 
     void closeAndDeleteList(std::vector<StreamEntry*>& list) {
@@ -1658,6 +1725,17 @@ struct EvoAudioSink::Impl {
                                 }
                                 popped_frames =
                                     e->ring.popFrames(chunk_frames, e->src_channels, pop_buf);
+                                if (popped_frames > 0 && e->is_call) {
+                                    const size_t taken = popped_frames * e->src_channels;
+                                    const size_t drop = e->backlog.next(
+                                        taken, e->ring.count, isPause(&pop_buf[0], taken));
+                                    if (drop > 0U) {
+                                        e->ring.dropFrames((drop - taken) / e->src_channels,
+                                                           e->src_channels);
+                                        popped_frames = 0;
+                                        break;  // the next pass takes what follows
+                                    }
+                                }
                                 if (popped_frames > 0) {
                                     to_write = e;
                                     write_pcm = e->pcm;
@@ -1878,6 +1956,7 @@ struct EvoAudioSink::Impl {
                     // A fresh open: drop any old deadline, then time from now if PCM is queued.
                     to_open->prebuffer_deadline_ms = 0;
                     startPrebufferClockLocked(to_open, monotonicMillis());
+                    to_open->backlog.opened(to_open->ring.count);
                     to_open->device_name = open_dev;
                     to_open->target_channels = open_ch;
                     stats.streams_opened += 1;
@@ -1955,6 +2034,7 @@ struct EvoAudioSink::Impl {
                     ScopedSyncLock lock(sync);
                     stats.frames_written += chunk_written;
                     stats.underrun_recoveries += chunk_recoveries;
+                    to_write->underruns += chunk_recoveries;
                     if (fatal) {
                         stats.write_errors += 1;
                         if (!to_write->closing && to_write->pcm == write_pcm) {

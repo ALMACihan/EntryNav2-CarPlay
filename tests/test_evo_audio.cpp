@@ -3351,6 +3351,97 @@ TEST_CASE(callReturnsToTheMainSourceWhenTheOtherPcmFails) {
     CHECK(r.end());
 }
 
+// Sound that waited for the speakers must not keep the whole call late (#72). The phone sends 20 ms
+// for every 20 ms played, so without help the queue stays as long as it was.
+TEST_CASE(callCatchesUpAfterTheSpeakersOpened) {
+    for (int noisy = 0; noisy < 2; ++noisy) {
+        const size_t block = 320U;  // 20 ms at 16 kHz
+        plat::CallBacklog b(16000U, 1U);
+        size_t queued = 800U * 16U;
+        b.opened(queued);
+        size_t speech_lost = 0U;
+        size_t at_two_seconds = 0U;
+        for (size_t i = 0; i < 250U; ++i) {  // 5 s
+            const bool quiet = noisy == 0 && i % 25U >= 20U;  // 100 ms of pause in every 500 ms
+            size_t drop = 0U;
+            do {
+                queued -= block;
+                drop = b.next(block, queued, quiet);
+                if (drop > 0U) {
+                    queued -= drop - block;
+                    speech_lost += quiet ? 0U : drop;
+                }
+            } while (drop > 0U && !quiet);
+            if (drop == 0U) {
+                queued += block;  // played, and as much came in
+            }
+            at_two_seconds = i == 100U ? queued : at_two_seconds;
+        }
+        CHECK(queued <= 100U * 16U);
+        CHECK(queued >= 40U * 16U);
+        if (noisy == 0) {
+            CHECK(speech_lost <= 800U * 16U);
+        } else {
+            CHECK(at_two_seconds > 700U * 16U);  // not cut into speech at once
+        }
+        CHECK(b.droppedSamples() >= 700U * 16U);
+    }
+    // A queue that runs empty between bursts is needed: nothing is taken out of it.
+    plat::CallBacklog jitter(16000U, 1U);
+    jitter.opened(0U);
+    for (size_t i = 0; i < 500U; ++i) {
+        CHECK_EQ(0U, static_cast<unsigned>(jitter.next(320U, (9U - i % 10U) * 320U, true)));
+    }
+}
+
+TEST_CASE(callIsNotLateForGood) {
+    CallLog log;
+    CallAudioRig r;
+    REQUIRE(r.start());
+    r.sink.onAudioStarted(r.call, r.fmt, 0U);
+    REQUIRE(r.heardOn("entertainment", r.call, r.fmt, 1));
+    {
+        plat::LockGuard lock(mockState().mu);
+        mockState().block_writei = true;
+    }
+    // Half a second piles up, then every block played brings the next one.
+    std::vector<int16_t> pcm(640U, 0);
+    int16_t sent = 100;
+    for (int i = 0; i < 25; ++i, ++sent) {
+        std::fill(pcm.begin(), pcm.end(), sent);
+        r.sink.onAudioPcm(r.call, r.fmt, &pcm[0], pcm.size(), 1U, 0U);
+    }
+    {
+        plat::LockGuard lock(mockState().mu);
+        mockState().write_delay_ms = 2;
+        mockState().block_writei = false;
+    }
+    int late = 0;
+    size_t seen = 0U;
+    for (int i = 0; i < 300; ++i, ++sent) {
+        std::fill(pcm.begin(), pcm.end(), sent);
+        for (int w = 0; w < 1000; ++w) {
+            size_t n = 0U;
+            {
+                plat::LockGuard lock(mockState().mu);
+                const std::vector<int16_t>& out = mockState().handles.back()->written_samples;
+                n = out.size();
+                late = sent - (out.empty() ? 0 : out.back());
+            }
+            if (n > seen) {
+                seen = n;
+                break;
+            }
+            sleepMillis(1);
+        }
+        r.sink.onAudioPcm(r.call, r.fmt, &pcm[0], pcm.size(), 1U, 0U);
+    }
+    printf("  late by %d blocks of 20 ms\n", late);
+    CHECK(late <= 8);
+    r.sink.onAudioStopped(r.call);
+    CHECK(r.end());
+}
+
 TEST_CASE(callGainNeverPassesTheCeiling) {
     // Full scale square wave, mono and stereo, also beyond the supported gain.
     const unsigned int gains[3] = {1U, plat::kMaxCallGainDb, 60U};

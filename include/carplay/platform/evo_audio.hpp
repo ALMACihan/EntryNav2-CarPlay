@@ -212,6 +212,36 @@ static const float kCallNominalLowDb = -18.0f;
 static const float kCallNominalHighDb = -15.0f;
 static const float kCallExtraGainDb = 9.0f;
 
+/// A call must not lag behind (#72). While the car's speakers open, up to a second of the caller's
+/// voice waits in the queue, and as sound comes in as fast as it is played, everything after it stays
+/// that late until the call ends. What the queue never runs below, less kKeepMs, is taken out: in the
+/// pauses between words first, and whatever is left after kPatienceMs at once. Counts samples played,
+/// no clock. Pure; one thread.
+class CallBacklog {
+public:
+    static const unsigned kKeepMs = 60U;       // stays for packets that come late
+    static const unsigned kWindowMs = 500U;
+    static const unsigned kPatienceMs = 2500U;
+
+    CallBacklog(unsigned int sample_rate, unsigned int channels);
+    /// The speakers opened with `queued` samples waiting.
+    void opened(size_t queued);
+    /// `taken` samples were taken out to be played, `queued` are left. Returns how many samples not to
+    /// play: 0, `taken` (skip this block), or `taken` and more from the queue.
+    size_t next(size_t taken, size_t queued, bool quiet);
+    uint64_t droppedSamples() const { return dropped_; }
+
+private:
+    size_t samples(unsigned ms) const;
+
+    size_t per_second_;
+    size_t excess_;
+    size_t least_;
+    size_t window_;
+    size_t late_;
+    uint64_t dropped_;
+};
+
 /// Level counters of one call. The sums cover only blocks above about -50 dBFS, so that the pauses
 /// in a conversation do not pull the RMS down.
 struct CallLevels {
