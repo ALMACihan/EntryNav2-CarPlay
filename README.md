@@ -10,8 +10,6 @@
 
 <sub>Desktop app that installs CarPlay over an ENET cable. Needs open SSH access. Beta, tested in one car so far: [read this first](#desktop-app-beta).</sub>
 
-<img src="docs/images/carplay-live.jpg" alt="Apple CarPlay running natively on a BMW F20 EntryNav2 iDrive screen" width="90%">
-
 # Apple CarPlay for BMW and MINI (EntryNav2 / EntryEvo)
 
 **Apple CarPlay for BMW and MINI cars with the EntryNav2 (`HU_ENTRYNAV2`) head unit, over USB or wireless.**<br>
