@@ -1,5 +1,9 @@
 <div align="center">
 
+[<img src="docs/images/install-video.jpg" alt="Watch the installation video on YouTube" width="60%">](https://youtu.be/QbVBfGoI7BE)
+
+**[▶ Watch the installation video](https://youtu.be/QbVBfGoI7BE)**
+
 [![Download for Windows](https://img.shields.io/badge/Download-Windows-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.2/EntryNav2-CarPlay-Installer-0.1.0-beta.2-windows-amd64.exe)
 [![Download for macOS](https://img.shields.io/badge/Download-macOS-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.2/EntryNav2-CarPlay-Installer-0.1.0-beta.2-macos-universal.dmg)
 [![Download for Linux](https://img.shields.io/badge/Download-Linux-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.2/EntryNav2-CarPlay-Installer-0.1.0-beta.2-linux-amd64.AppImage)
@@ -20,7 +24,7 @@ No MMI box and no extra screen. Runs alongside the car's own Bluetooth and [`Ent
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/oguzkarcan)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/oguzkarcan)
 
-[Installation video](https://youtu.be/QbVBfGoI7BE) · [Is my car supported?](docs/COMPATIBILITY.md) · [Quick start](#quick-start) · [Versions](#versions) · [Installation](#installation) · [Building](#building-from-source) · [Support](#support) · [Acknowledgements](#acknowledgements)
+[Is my car supported?](docs/COMPATIBILITY.md) · [Quick start](#quick-start) · [Versions](#versions) · [Installation](#installation) · [Building](#building-from-source) · [Support](#support) · [Acknowledgements](#acknowledgements)
 
 </div>
 
@@ -106,9 +110,7 @@ The development history is in [PROGRESS.md](PROGRESS.md).
 
 Park the car and leave the ignition on until the head unit has restarted.
 
-**Installation video** (6 minutes, English with Turkish subtitles). It shows the desktop app and the SSH steps:
-
-[<img src="docs/images/install-video.jpg" alt="Watch the installation video on YouTube" width="60%">](https://youtu.be/QbVBfGoI7BE)
+The [installation video](https://youtu.be/QbVBfGoI7BE) (6 minutes, English with Turkish subtitles) shows the desktop app and the SSH steps.
 
 ### Desktop app (beta)
 
