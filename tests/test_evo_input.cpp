@@ -885,6 +885,12 @@ plat::TouchpadGesture pad(uint8_t state, int dx, int dy, uint8_t fingers = 1U,
     return g;
 }
 
+plat::TouchpadGesture zoomed(uint8_t gesture, uint8_t state, uint8_t scale) {
+    plat::TouchpadGesture g = pad(state, 0, 0, 2U, gesture);
+    g.scale = scale;
+    return g;
+}
+
 TEST_CASE(testIpv4UdpAndTouchMagic) {
     const uint8_t payload[6] = {0xB0U, 0x04U, 0x80U, 0x02U, 0x11U, 0x22U};
     CHECK(plat::isTouchPdu(payload, sizeof(payload)));
@@ -1676,7 +1682,7 @@ TEST_CASE(testEvoInputBridgeE2eOverEncryptedEventChannel) {
     CHECK(!bridge.touchDown());
     // Two fingers zoom: both go down, move and are lifted in one report each.
     g_fake_ptt_ms += 2000U;
-    bridge.handleTouchpad(pad(plat::kTouchpadStart, 0, 0, 2U, plat::kTouchpadSpread));
+    bridge.handleTouchpad(zoomed(plat::kTouchpadSpread, plat::kTouchpadStart, 110U));
     CHECK_EQ(touch_before + 5U, bridge.touchReportsSent());
     CHECK(bridge.touchDown());
     bridge.handleTouchpad(pad(plat::kTouchpadEnd, 0, 0, 2U, plat::kTouchpadSpread));
@@ -4391,54 +4397,63 @@ TEST_CASE(touchpadTwoFingersZoom) {
     typedef plat::TouchpadDrag D;
     const uint8_t start = plat::kTouchpadStart, move = plat::kTouchpadMove, end = plat::kTouchpadEnd;
     const uint8_t spread = plat::kTouchpadSpread, pinch = plat::kTouchpadPinch;
+    // The spread of the F20 in #54, in percent: the picture's fingers go as far apart as the real ones.
     D d;
-    D::Out o = d.feed(pad(start, 0, 0, 2U, spread), 800, 480, 100U);
+    D::Out o = d.feed(zoomed(spread, move, 110U), 800, 480, 100U);
     REQUIRE(o.n == 2 && o.two);
     CHECK(o.down[0] && o.down[1]);
-    CHECK_EQ(350, o.x[0]);
-    CHECK_EQ(450, o.second_x[0]);
-    CHECK_EQ(330, o.x[1]);
-    CHECK_EQ(470, o.second_x[1]);
-    CHECK_EQ(240, o.y[1]);
-    // The pan reported beside it moves nothing.
-    CHECK_EQ(0, d.feed(pad(move, 500, 0, 1U), 800, 480, 140U).n);
-    o = d.feed(pad(move, 0, 0, 2U, spread), 800, 480, 180U);
+    CHECK_EQ(520, o.x[0]);  // clear of the list on the left and of each other
+    CHECK_EQ(240 - 75, o.y[0]);
+    CHECK_EQ(240 + 75, o.second_y[0]);
+    CHECK_EQ(240 - 82, o.y[1]);
+    // The pan and the long press reported in between change nothing.
+    CHECK_EQ(0, d.feed(pad(end, -24, -20, 1U), 800, 480, 140U).n);
+    CHECK_EQ(0, d.feed(pad(end, -735, -671, 2U, 2U), 800, 480, 160U).n);
+    o = d.feed(zoomed(spread, move, 192U), 800, 480, 180U);
     REQUIRE(o.n == 1 && o.two);
-    CHECK_EQ(310, o.x[0]);
-    o = d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, 260U);  // the other way without lifting
+    CHECK_EQ(240 - 144, o.y[0]);
+    o = d.feed(zoomed(spread, move, 254U), 800, 480, 260U);
     REQUIRE(o.n == 1);
-    CHECK_EQ(330, o.x[0]);
-    uint32_t t = 340U;
-    for (int i = 0; i < 40; ++i, t += 80U) {  // never off the picture
-        d.feed(pad(move, 0, 0, 2U, spread), 800, 480, t);
-    }
-    o = d.feed(pad(end, 0, 0, 2U, spread), 800, 480, t);
+    CHECK_EQ(240 - 190, o.y[0]);
+    // They rest for 3 s without a report, then the end comes.
+    CHECK_EQ(0, d.tick(260U + 3000U).n);
+    o = d.feed(zoomed(spread, end, 254U), 800, 480, 3300U);
     REQUIRE(o.n == 1 && o.two);
     CHECK(!o.down[0]);
-    CHECK_EQ(100, o.x[0]);
-    CHECK_EQ(700, o.second_x[0]);
+    CHECK_EQ(240 - 190, o.y[0]);
     CHECK(!d.dragging());
     // The finger that is still there does not start a drag; the next one does.
-    CHECK_EQ(0, d.feed(pad(move, 900, 0), 800, 480, t + 80U).n);
-    d.feed(pad(start, 0, 0), 800, 480, t + 200U);
-    o = d.feed(pad(move, 900, 0), 800, 480, t + 280U);
+    CHECK_EQ(0, d.feed(pad(move, 900, 0), 800, 480, 3400U).n);
+    d.feed(pad(start, 0, 0), 800, 480, 3500U);
+    o = d.feed(pad(move, 900, 0), 800, 480, 3580U);
     CHECK(o.n == 2 && !o.two);
     // A drag ends before a zoom begins.
-    o = d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, t + 360U);
+    o = d.feed(zoomed(pinch, start, 100U), 800, 480, 3660U);
     REQUIRE(o.n == 1);
     CHECK(!o.down[0] && !o.two);
-    o = d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, t + 440U);
-    REQUIRE(o.n == 2 && o.two);
-    CHECK_EQ(100, o.x[0]);
-    CHECK_EQ(120, o.x[1]);
+    o = d.feed(zoomed(pinch, move, 100U), 800, 480, 3740U);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK_EQ(240 - 192, o.y[0]);
+    o = d.feed(zoomed(pinch, move, 50U), 800, 480, 3820U);
+    REQUIRE(o.n == 1);
+    CHECK_EQ(240 - 96, o.y[0]);
+    o = d.feed(zoomed(pinch, move, 5U), 800, 480, 3900U);  // never on top of each other
+    REQUIRE(o.n == 1);
+    CHECK_EQ(240 - 20, o.y[0]);
     // A lost end and the hand on the controller lift both fingers.
-    o = d.tick(t + 440U + D::kLostMs);
+    o = d.tick(3900U + D::kZoomLostMs);
     REQUIRE(o.n == 1 && o.two);
     CHECK(!o.down[0]);
-    REQUIRE(d.feed(pad(start, 0, 0, 2U, pinch), 800, 480, t + 2000U).n == 2);
-    o = d.knobUsed(t + 2050U);
+    REQUIRE(d.feed(zoomed(pinch, start, 90U), 800, 480, 20000U).n == 2);
+    o = d.knobUsed(20050U);
     REQUIRE(o.n == 1 && o.two);
-    CHECK_EQ(0, d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, t + 2100U).n);
+    CHECK_EQ(0, d.feed(zoomed(pinch, move, 80U), 800, 480, 20100U).n);
+    // A new finger after a lost end works at once.
+    REQUIRE(d.feed(zoomed(pinch, start, 90U), 800, 480, 30000U).n == 2);
+    o = d.feed(pad(start, 0, 0), 800, 480, 31000U);
+    REQUIRE(o.n == 1);
+    CHECK(!o.down[0]);
+    CHECK_EQ(2, d.feed(pad(move, 500, 0), 800, 480, 31080U).n);
     // An end alone is no zoom.
     D e;
     CHECK_EQ(0, e.feed(pad(end, 0, 0, 2U, spread), 800, 480, 100U).n);
@@ -4447,6 +4462,7 @@ TEST_CASE(touchpadTwoFingersZoom) {
     uint8_t raw[11] = {5U, 0x0FU, 0xFFU, 0x0FU, 0xFFU, 1U, 0U, 9U, 0U, 0U, 2U};
     CHECK(plat::decodeTouchpad(raw, sizeof(raw), g));
     CHECK_EQ(0, g.dx);
+    CHECK_EQ(9U, static_cast<unsigned>(g.scale));
     raw[0] = 3U;
     CHECK(!plat::decodeTouchpad(raw, sizeof(raw), g));
 }
