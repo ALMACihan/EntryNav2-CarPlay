@@ -4329,7 +4329,7 @@ TEST_CASE(touchpadDragMovesFromTheMiddle) {
     CHECK_EQ(400, o.x[0]);
     CHECK_EQ(240, o.y[0]);
     CHECK_EQ(400 - 68, o.x[1]);
-    CHECK_EQ(240 + 9, o.y[1]);
+    CHECK_EQ(240 - 9, o.y[1]);  // the controller counts up, the picture down
     o = d.feed(pad(move, -1884, 128), 800, 480, 1240U);
     REQUIRE(o.n == 1);
     CHECK_EQ(400 - 367, o.x[0]);
@@ -4343,7 +4343,7 @@ TEST_CASE(touchpadDragMovesFromTheMiddle) {
     o = d.feed(pad(move, 2048, -2047), 1440, 540, 2080U);
     REQUIRE(o.n == 2);
     CHECK(o.x[1] < 1440 && o.x[1] > 1300);
-    CHECK_EQ(10, o.y[1]);
+    CHECK_EQ(540 - 1 - 10, o.y[1]);
     CHECK_EQ(0, d.tick(2080U + D::kLostMs - 1U).n);
     o = d.tick(2080U + D::kLostMs);  // the end was lost
     REQUIRE(o.n == 1);
@@ -4799,7 +4799,6 @@ TEST_CASE(knobUnhandledControllerLogIsLimited) {
 TEST_CASE(thumbwheelOneTrackPerTurn) {
     typedef plat::Thumbwheel T;
     const uint32_t still = T::kStillMs;
-    const uint32_t list = T::kListMs;
     const uint16_t steps = plat::kMflRotaryStepsFkt;
     const uint16_t press = plat::kMflRotaryPressFkt;
     {
@@ -4829,19 +4828,44 @@ TEST_CASE(thumbwheelOneTrackPerTurn) {
         CHECK(w.status(steps, 0xFEU, false, t) == T::kPrevious);
     }
     const uint16_t openers[3] = {plat::kMflTelephoneFkt, plat::kMflModeFkt, plat::kMflPttFkt};
+    const uint32_t open_ms[3] = {4000U, 10000U, 12000U};
     for (size_t i = 0; i < 3U; ++i) {
-        // A list on the cluster: its turns, and a press that picks, are iDrive's, kListMs after
-        // the last one. A release opens none.
+        // A list on the cluster: its turns, and a press that picks, are iDrive's as long as the
+        // cluster keeps it open after the last one. A release opens none.
+        const uint32_t open = open_ms[i];
         T w;
         CHECK(w.status(openers[i], 0U, false, 500U) == T::kOther);
         CHECK(w.status(steps, 0x7EU, false, 1000U) == T::kNext);
         CHECK(w.status(openers[i], 1U, false, 5000U) == T::kOther);
-        CHECK(w.status(openers[i], 0U, false, 5100U) == T::kOther);
-        CHECK(w.status(steps, 0x7EU, false, 5000U + list - 1U) == T::kList);
-        CHECK(w.status(press, 1U, false, 5000U + 2U * list - 2U) == T::kList);
-        CHECK(w.status(press, 0U, false, 5000U + 2U * list) == T::kOther);
-        CHECK(w.status(steps, 0x7EU, false, 5000U + 3U * list - 3U) == T::kList);
-        CHECK(w.status(steps, 0x7EU, false, 5000U + 4U * list - 3U) == T::kNext);
+        uint32_t t = 5000U + open - 1U;
+        CHECK(w.status(steps, 0x7EU, false, t) == T::kList);
+        t += open - 1U;
+        CHECK(w.status(press, 1U, false, t) == T::kList);
+        CHECK(w.status(press, 0U, false, t + 1U) == T::kOther);
+        t += open;  // closing now: still not a track, but it keeps nothing open either
+        CHECK(w.status(steps, 0x7EU, false, t) == T::kList);
+        CHECK(w.status(steps, 0x7EU, false, t + T::kMarginMs) == T::kNext);
+    }
+    {
+        // The drive in #75: the phone list is scrolled and left, then the driver tries to skip every
+        // 2.4 s. The first try that finds the list closed changes the track, and so do the next.
+        T w;
+        CHECK(w.status(plat::kMflTelephoneFkt, 1U, false, 135694U) == T::kOther);
+        CHECK(w.status(plat::kMflTelephoneFkt, 0U, false, 135900U) == T::kOther);
+        CHECK(w.status(steps, 0x7EU, false, 136701U) == T::kList);
+        CHECK(w.status(steps, 0x80U, false, 139597U) == T::kList);
+        CHECK(w.status(steps, 0x80U, false, 142842U) == T::kList);
+        CHECK(w.status(steps, 0x80U, false, 145842U) == T::kList);
+        CHECK(w.status(steps, 0x7EU, false, 152246U) == T::kNext);
+        CHECK(w.status(steps, 0x7EU, false, 154662U) == T::kNext);
+        CHECK(w.status(steps, 0x7EU, false, 157058U) == T::kNext);
+    }
+    {
+        // The phone key held for a while: the car counts from its release.
+        T w;
+        w.status(plat::kMflTelephoneFkt, 1U, false, 1000U);
+        w.status(plat::kMflTelephoneFkt, 0U, false, 3000U);
+        CHECK(w.status(steps, 0x7EU, false, 6900U) == T::kList);
     }
     {
         // A press with no list open opens none; during a call every turn is the cluster's, and
@@ -4852,7 +4876,7 @@ TEST_CASE(thumbwheelOneTrackPerTurn) {
         CHECK(w.status(steps, 0x80U, true, 3000U) == T::kCall);
         CHECK(w.status(press, 1U, true, 3500U) == T::kCall);
         CHECK(w.status(steps, 0x80U, false, 5000U) == T::kList);
-        CHECK(w.status(steps, 0x80U, false, 5000U + list) == T::kPrevious);
+        CHECK(w.status(steps, 0x80U, false, 5000U + 3500U) == T::kPrevious);
     }
 }
 
@@ -4950,21 +4974,21 @@ TEST_CASE(knobThumbwheelTurnsListAndPress) {
         wheelStatus(knob, t + 1000U, steps, 0x7EU);
         CHECK_EQ(std::string("press release next "), rec.take());
 
-        // The key opens a list: no turn for 12 s, longer with every turn and press, and the press
+        // The key opens a list: no turn while it is open, longer with every turn and press, and the press
         // picks from it. A release alone does nothing in the bridge.
         wheelStatus(knob, t + 5000U, openers[i], 1U);
         wheelStatus(knob, t + 5100U, openers[i], 0U);
-        wheelStatus(knob, t + 16900U, steps, 0x7EU);
-        wheelStatus(knob, t + 17000U, steps, 0x7FU);
-        wheelStatus(knob, t + 28800U, steps, 0x80U);
-        wheelStatus(knob, t + 40700U, press, 1U);
+        wheelStatus(knob, t + 8500U, steps, 0x7EU);
+        wheelStatus(knob, t + 8600U, steps, 0x7FU);
+        wheelStatus(knob, t + 12000U, steps, 0x80U);
+        wheelStatus(knob, t + 15500U, press, 1U);
         CHECK_EQ(std::string(), rec.take());
-        wheelStatus(knob, t + 40800U, press, 0U);
+        wheelStatus(knob, t + 15600U, press, 0U);
         CHECK_EQ(std::string("release "), rec.take());
-        wheelStatus(knob, t + 52600U, steps, 0x7EU);
+        wheelStatus(knob, t + 19000U, steps, 0x7EU);
         CHECK_EQ(std::string(), rec.take());
-        // 12 s after the last turn the music is back.
-        wheelStatus(knob, t + 64600U, steps, 0x7EU);
+        // Once the longest list has closed the music is back.
+        wheelStatus(knob, t + 31500U, steps, 0x7EU);
         CHECK_EQ(std::string("next "), rec.take());
     }
     // The keys themselves still go where they went.
@@ -4976,9 +5000,9 @@ TEST_CASE(knobThumbwheelTurnsListAndPress) {
     wheelStatus(knob, 500000U, steps, 0x7EU);
     wheelStatus(knob, 530000U, steps, 0x80U);
     knob.setPhoneToIdrive(false);
-    wheelStatus(knob, 535000U, steps, 0x7EU);
+    wheelStatus(knob, 532000U, steps, 0x7EU);
     CHECK_EQ(std::string(), rec.take());
-    wheelStatus(knob, 547000U, steps, 0x80U);
+    wheelStatus(knob, 535500U, steps, 0x80U);
     CHECK_EQ(std::string("previous "), rec.take());
 }
 

@@ -16,9 +16,14 @@
 //     phone's music it takes it for CarPlay's, whose menu does nothing with a turn: the track is
 //     ours to change.
 //   * A list to scroll opens on the cluster only from the wheel's phone button (0x400), MODE
-//     (0x513) or voice key (0x512), or during a call, and closes by itself 2 to 10 s after the last
-//     input. The turns are the list's then, and so is the press that picks from it: for kListMs
-//     after one of those keys, and again after each turn or press of the wheel meanwhile.
+//     (0x513) or voice key (0x512), or during a call. The turns are the list's then, and so is the
+//     press that picks from it. It closes by itself some time after the last turn, press or phone
+//     key (CHmiInstrumentClusterApp::showMenu): the phone's after 4 s, the call's 3 s, MODE's 10 s
+//     (or 2 s, which list a car shows is not known); the voice menu when the speech ends, which we
+//     do not see, so 12 s. A turn after that never opens it again (#75).
+//   * The car's clock and ours differ a little: a turn within kMarginMs after the closing changes no
+//     track, but it does not count as an input to the list either, or trying to skip would keep it
+//     "open".
 //   * One turn of the wheel comes as several statuses, with rests between them (7d, 7f, 7e, 7f
 //     within 300 ms): the track changes at the first, and again only once the wheel has been still
 //     for kStillMs.
@@ -42,7 +47,11 @@ static const uint16_t kMflRotaryPressFkt = 0xC31U;
 class Thumbwheel {
 public:
     static const uint32_t kStillMs = 400U;
-    static const uint32_t kListMs = 12000U;  // the cluster's longest list, 10 s, and a margin
+    static const uint32_t kPhoneListMs = 4000U;
+    static const uint32_t kCallListMs = 3000U;
+    static const uint32_t kModeListMs = 10000U;
+    static const uint32_t kVoiceListMs = 12000U;
+    static const uint32_t kMarginMs = 500U;
 
     /// What a status means for the phone. Only kNext and kPrevious change a track.
     enum Reading {
@@ -56,19 +65,31 @@ public:
         kCall           // a turn or press during a call
     };
 
-    Thumbwheel() : turned_(false), list_(false), turned_ms_(0U), list_ms_(0U) {}
+    Thumbwheel() : turned_(false), list_(false), turned_ms_(0U), list_ms_(0U), open_ms_(0U) {}
 
     /// A status of the steering wheel (0x15.02), every one in order. call: a phone call runs.
     Reading status(uint16_t fkt, uint8_t value, bool call, uint32_t now_ms) {
         const bool turn = fkt == kMflRotaryStepsFkt && value != 0x7FU && value != 0xFFU;
         const bool press = fkt == kMflRotaryPressFkt && value == 1U;
-        const bool opens_list = (fkt == kMflTelephoneFkt || fkt == kMflPttFkt ||
-                                 fkt == kMflModeFkt) && value == 1U;
-        if (list_ && static_cast<uint32_t>(now_ms - list_ms_) >= kListMs) {
+        const uint32_t idle = static_cast<uint32_t>(now_ms - list_ms_);
+        if (list_ && idle >= open_ms_ + kMarginMs) {
             list_ = false;
         }
-        if (opens_list || ((turn || press) && (list_ || call))) {
+        const uint32_t opened = value != 1U ? 0U
+                                : fkt == kMflTelephoneFkt ? kPhoneListMs
+                                : fkt == kMflModeFkt      ? kModeListMs
+                                : fkt == kMflPttFkt       ? kVoiceListMs
+                                                          : 0U;
+        if (opened != 0U) {
             list_ = true;
+            list_ms_ = now_ms;
+            open_ms_ = opened;
+        } else if (call && (turn || press)) {
+            list_ = true;
+            list_ms_ = now_ms;
+            open_ms_ = kCallListMs;
+        } else if (list_ && idle < open_ms_ &&
+                   (turn || press || (fkt == kMflTelephoneFkt && value == 0U))) {
             list_ms_ = now_ms;
         }
         if (press) {
@@ -95,6 +116,7 @@ private:
     bool list_;
     uint32_t turned_ms_;  // the last turn's status
     uint32_t list_ms_;    // the last input to the cluster's list
+    uint32_t open_ms_;    // how long the cluster keeps this list open after it
 };
 
 }  // namespace platform

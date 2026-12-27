@@ -25,7 +25,7 @@ struct TouchpadGesture {
     uint8_t state;
     uint8_t fingers;
     int dx;  // +: right
-    int dy;  // as the controller sends it, see kTouchpadDown
+    int dy;  // +: up, away from the driver (iDrive turns it round too; not checked in a car yet)
 
     TouchpadGesture() : gesture(0U), state(0U), fingers(0U), dx(0), dy(0) {}
 };
@@ -153,10 +153,8 @@ private:
     /// picture is much wider than high.
     void place(const TouchpadGesture& g, int width, int height) {
         x_ = within(width / 2 + g.dx * width / 4096, width);
-        y_ = within(height / 2 + kTouchpadDown * g.dy * height * 3 / (4096 * 2), height);
+        y_ = within(height / 2 - g.dy * height * 3 / (4096 * 2), height);
     }
-
-    static const int kTouchpadDown = 1;  // 1: the controller counts dy towards the driver, as pixels
 
     bool dragging_;
     bool blocked_;
