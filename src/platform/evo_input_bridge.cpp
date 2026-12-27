@@ -543,8 +543,13 @@ void EvoInputBridge::handleTouchpad(const TouchpadGesture& gesture) {
 
 void EvoInputBridge::sendTouchpad(const TouchpadDrag::Out& out) {
     for (int i = 0; i < out.n; ++i) {
-        sendContacts(std::vector<hid::TouchContact>(
-            1U, hid::TouchContact(kTouchpadFinger, out.down[i], out.x[i], out.y[i])));
+        std::vector<hid::TouchContact> contacts(
+            1U, hid::TouchContact(kTouchpadFinger, out.down[i], out.x[i], out.y[i]));
+        if (out.two) {
+            contacts.push_back(hid::TouchContact(kTouchpadFinger + 1, out.down[i], out.second_x[i],
+                                                 out.y[i]));
+        }
+        sendContacts(contacts);
     }
 }
 

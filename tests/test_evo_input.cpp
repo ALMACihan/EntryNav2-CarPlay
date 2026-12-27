@@ -1674,8 +1674,16 @@ TEST_CASE(testEvoInputBridgeE2eOverEncryptedEventChannel) {
     bridge.handleZbe3(turn_ev);
     CHECK_EQ(touch_before + 3U, bridge.touchReportsSent());
     CHECK(!bridge.touchDown());
+    // Two fingers zoom: both go down, move and are lifted in one report each.
+    g_fake_ptt_ms += 2000U;
+    bridge.handleTouchpad(pad(plat::kTouchpadStart, 0, 0, 2U, plat::kTouchpadSpread));
+    CHECK_EQ(touch_before + 5U, bridge.touchReportsSent());
+    CHECK(bridge.touchDown());
+    bridge.handleTouchpad(pad(plat::kTouchpadEnd, 0, 0, 2U, plat::kTouchpadSpread));
+    CHECK_EQ(touch_before + 6U, bridge.touchReportsSent());
+    CHECK(!bridge.touchDown());
     std::vector<bplist::Value> pad_cmds;
-    REQUIRE(phone.readEventCommands(5U, pad_cmds, 2000));
+    REQUIRE(phone.readEventCommands(8U, pad_cmds, 2000));
     bridge.setOwned(false);
 
     // 7. Steering wheel voice key: a long hold stays iDrive's, a short press starts Siri on release.
@@ -4377,6 +4385,70 @@ TEST_CASE(touchpadIgnoresTapsTwoFingersAndTheHandOnTheKnob) {
     o = d.feed(pad(move, 600, 0, 2U), 800, 480, 2160U);  // a second finger
     REQUIRE(o.n == 1);
     CHECK(!o.down[0]);
+}
+
+TEST_CASE(touchpadTwoFingersZoom) {
+    typedef plat::TouchpadDrag D;
+    const uint8_t start = plat::kTouchpadStart, move = plat::kTouchpadMove, end = plat::kTouchpadEnd;
+    const uint8_t spread = plat::kTouchpadSpread, pinch = plat::kTouchpadPinch;
+    D d;
+    D::Out o = d.feed(pad(start, 0, 0, 2U, spread), 800, 480, 100U);
+    REQUIRE(o.n == 2 && o.two);
+    CHECK(o.down[0] && o.down[1]);
+    CHECK_EQ(350, o.x[0]);
+    CHECK_EQ(450, o.second_x[0]);
+    CHECK_EQ(330, o.x[1]);
+    CHECK_EQ(470, o.second_x[1]);
+    CHECK_EQ(240, o.y[1]);
+    // The pan reported beside it moves nothing.
+    CHECK_EQ(0, d.feed(pad(move, 500, 0, 1U), 800, 480, 140U).n);
+    o = d.feed(pad(move, 0, 0, 2U, spread), 800, 480, 180U);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK_EQ(310, o.x[0]);
+    o = d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, 260U);  // the other way without lifting
+    REQUIRE(o.n == 1);
+    CHECK_EQ(330, o.x[0]);
+    uint32_t t = 340U;
+    for (int i = 0; i < 40; ++i, t += 80U) {  // never off the picture
+        d.feed(pad(move, 0, 0, 2U, spread), 800, 480, t);
+    }
+    o = d.feed(pad(end, 0, 0, 2U, spread), 800, 480, t);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK(!o.down[0]);
+    CHECK_EQ(100, o.x[0]);
+    CHECK_EQ(700, o.second_x[0]);
+    CHECK(!d.dragging());
+    // The finger that is still there does not start a drag; the next one does.
+    CHECK_EQ(0, d.feed(pad(move, 900, 0), 800, 480, t + 80U).n);
+    d.feed(pad(start, 0, 0), 800, 480, t + 200U);
+    o = d.feed(pad(move, 900, 0), 800, 480, t + 280U);
+    CHECK(o.n == 2 && !o.two);
+    // A drag ends before a zoom begins.
+    o = d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, t + 360U);
+    REQUIRE(o.n == 1);
+    CHECK(!o.down[0] && !o.two);
+    o = d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, t + 440U);
+    REQUIRE(o.n == 2 && o.two);
+    CHECK_EQ(100, o.x[0]);
+    CHECK_EQ(120, o.x[1]);
+    // A lost end and the hand on the controller lift both fingers.
+    o = d.tick(t + 440U + D::kLostMs);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK(!o.down[0]);
+    REQUIRE(d.feed(pad(start, 0, 0, 2U, pinch), 800, 480, t + 2000U).n == 2);
+    o = d.knobUsed(t + 2050U);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK_EQ(0, d.feed(pad(move, 0, 0, 2U, pinch), 800, 480, t + 2100U).n);
+    // An end alone is no zoom.
+    D e;
+    CHECK_EQ(0, e.feed(pad(end, 0, 0, 2U, spread), 800, 480, 100U).n);
+    // A zoom may come without a distance; a pan may not.
+    plat::TouchpadGesture g;
+    uint8_t raw[11] = {5U, 0x0FU, 0xFFU, 0x0FU, 0xFFU, 1U, 0U, 9U, 0U, 0U, 2U};
+    CHECK(plat::decodeTouchpad(raw, sizeof(raw), g));
+    CHECK_EQ(0, g.dx);
+    raw[0] = 3U;
+    CHECK(!plat::decodeTouchpad(raw, sizeof(raw), g));
 }
 
 // Without "Keep logs" not one message more or different goes out, whatever the controller reports.

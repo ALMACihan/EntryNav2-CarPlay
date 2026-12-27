@@ -53,7 +53,7 @@ No MMI box and no extra screen. Runs alongside the car's own Bluetooth and [`Ent
 | **MEDIA**, in CarPlay | Opens Now Playing |
 | **COM**, in CarPlay | Opens the iPhone's Phone app. During a call through the car's own Bluetooth it opens iDrive's phone page |
 | Previous and next on the radio panel | Changes the song, with *Car speakers* on |
-| Controller's touch surface, one finger | Scrolls lists, turns pages and moves the map, on controllers that have one. Not tried in a car yet |
+| Controller's touch surface | One finger scrolls lists, turns pages and moves the map; two fingers zoom the map. On controllers that have one. Not tried in a car yet |
 | Steering wheel thumbwheel, turned | Changes the song, one per turn, with *Car speakers* on: down for next, up for previous. During a call, and while the instrument cluster shows a list after the telephone (4 seconds after your last input), MODE or voice button (10 to 12 seconds), it only scrolls that list |
 | Steering wheel thumbwheel, short press | Play or pause, with *Car speakers* on. While the cluster shows a list, it only picks from the list |
 | Steering wheel voice button, short press | Siri |
