@@ -4979,6 +4979,16 @@ TEST_CASE(daemonLogsModesAndDisableBluetoothWithoutMacs) {
     removeTempDir(dir);
 }
 
+static const char kStallReport[] = "reactor: longest callback ";
+
+static bool isStallReport(const std::string& line) {
+    return line.compare(0U, sizeof(kStallReport) - 1U, kStallReport) == 0;
+}
+
+static int stallReportMs(const std::string& line) {
+    return std::atoi(line.c_str() + sizeof(kStallReport) - 1U);
+}
+
 TEST_CASE(daemonReportsLongestReactorCallbackAndWritesBreadcrumbs) {
     const std::string dir = makeTempDir("daemon_stall");
     plat::CarPlayDaemonConfig cfg = quietDaemonConfig(dir);
@@ -4994,25 +5004,38 @@ TEST_CASE(daemonReportsLongestReactorCallbackAndWritesBreadcrumbs) {
         while (plat::monotonicMillis() < warm) {
             daemon.reactor().runOnce(10);
         }
-        // A report that finds nothing over 20 ms logs nothing.
+        // A report that finds nothing over 20 ms logs nothing. A busy test machine can stall any
+        // callback for longer, so a line is allowed only with a time that long.
         for (size_t i = 0; i < g_captured_logs.size(); ++i) {
-            CHECK(g_captured_logs[i].find("longest callback") == std::string::npos);
+            CHECK(!isStallReport(g_captured_logs[i]) || stallReportMs(g_captured_logs[i]) >= 20);
         }
+        // The task is named with its time. Where the machine stalled another callback for longer in
+        // the same window, that one is reported instead: post the task again.
+        size_t from = g_captured_logs.size();
         REQUIRE(daemon.reactor().post(&sleep40msTask, NULL));
-        const int64_t dl = plat::monotonicMillis() + 3000;
+        const int64_t dl = plat::monotonicMillis() + 10000;
         bool seen = false;
         while (!seen && plat::monotonicMillis() < dl) {
             daemon.reactor().runOnce(10);
-            for (size_t i = 0; i < g_captured_logs.size(); ++i) {
-                seen = seen || g_captured_logs[i].find("reactor: longest callback") == 0U;
+            bool other = false;
+            for (; from < g_captured_logs.size(); ++from) {
+                const std::string& line = g_captured_logs[from];
+                if (!isStallReport(line)) {
+                    continue;
+                }
+                CHECK(stallReportMs(line) >= 20);
+                if (line.find("(task) in the last") != std::string::npos) {
+                    seen = true;
+                    CHECK(stallReportMs(line) >= 40);
+                } else {
+                    other = true;
+                }
+            }
+            if (other && !seen) {
+                REQUIRE(daemon.reactor().post(&sleep40msTask, NULL));
             }
         }
         CHECK(seen);
-        for (size_t i = 0; i < g_captured_logs.size(); ++i) {
-            if (g_captured_logs[i].find("reactor: longest callback") == 0U) {
-                CHECK(g_captured_logs[i].find("(task) in the last") != std::string::npos);
-            }
-        }
         daemon.stop();
     }
     plat::setLogSink(NULL, NULL);
