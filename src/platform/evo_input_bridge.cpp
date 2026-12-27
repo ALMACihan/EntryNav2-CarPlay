@@ -10,6 +10,9 @@ namespace platform {
 
 namespace {
 
+/// Pointer id of the finger on the controller's touch surface; the touchscreen's are 0 to 4.
+const int32_t kTouchpadFinger = 100;
+
 const char kSent[] = "sent to the iPhone";
 const char kNotSent[] = "not sent: no event connection to the iPhone";
 const char kDropNoScreen[] = "dropped: CarPlay does not have the screen";
@@ -46,6 +49,8 @@ EvoInputBridge::EvoInputBridge(Reactor& reactor,
       picture_started_(true),
       touch_slots_(hid::kTouchContacts),
       touch_down_(false),
+      pad_(),
+      pad_timer_(Reactor::kNoTimer),
       last_press_ms_(0U),
       tilt_x_(0),
       tilt_y_(0),
@@ -78,6 +83,9 @@ EvoInputBridge::EvoInputBridge(Reactor& reactor,
 EvoInputBridge::~EvoInputBridge() {
     detach();
     cancelNudge();
+    if (pad_timer_ != Reactor::kNoTimer) {
+        reactor_.cancelTimer(pad_timer_);
+    }
     flushTurnLog();
     reactor_.cancelPosted(&EvoInputBridge::onPostedDrain, this);
 }
@@ -99,6 +107,9 @@ void EvoInputBridge::attach(EvoKnob* knob, EvoTouch* touch) {
         knob_->setVolumeCallback(&EvoInputBridge::volStepThunk, this);
         knob_->setVolumeLevelCallback(&EvoInputBridge::volLevelThunk, this);
         knob_->setAudioButtonCallback(&EvoInputBridge::audioBtnThunk, this);
+        if (config_.controller_touch) {
+            knob_->setTouchpadCallback(&EvoInputBridge::touchpadThunk, this);
+        }
         knob_->setLogKept(key_log_);
         if (key_log_) {
             knob_->setDroppedCallback(&EvoInputBridge::droppedThunk, this);
@@ -127,6 +138,7 @@ void EvoInputBridge::detach() {
         knob_->setVolumeCallback(NULL, NULL);
         knob_->setVolumeLevelCallback(NULL, NULL);
         knob_->setAudioButtonCallback(NULL, NULL);
+        knob_->setTouchpadCallback(NULL, NULL);
         knob_->setDroppedCallback(NULL, NULL);
         knob_->setLogKept(false);
         knob_ = NULL;
@@ -299,6 +311,7 @@ void EvoInputBridge::releaseHeldInputs(bool send_hid) {
         touch_down_ = false;
     }
     touch_slots_.reset();
+    pad_.stop();  // its finger was lifted above
 
     cancelNudge();
     const hid::KnobState zero;
@@ -392,6 +405,9 @@ void EvoInputBridge::drainQueue() {
                     listener_->onAudioButton();
                 }
                 break;
+            case QueuedItem::kTouchpad:
+                handleTouchpad(it.pad);
+                break;
             case QueuedItem::kDropped:
                 if (it.delta != 0) {
                     logTurn(kTurnController, it.delta, it.why);
@@ -483,6 +499,13 @@ bool EvoInputBridge::submitAudioButton() {
     return enqueue(it);
 }
 
+bool EvoInputBridge::submitTouchpad(const TouchpadGesture& gesture) {
+    QueuedItem it;
+    it.type = QueuedItem::kTouchpad;
+    it.pad = gesture;
+    return enqueue(it);
+}
+
 bool EvoInputBridge::submitDropped(const char* name, int delta, const char* why) {
     QueuedItem it;
     it.type = QueuedItem::kDropped;
@@ -503,6 +526,29 @@ void EvoInputBridge::handleTouch(const TouchEventOut& ev) {
         const bool down = !(is_up && i == ev.index);
         contacts.push_back(hid::TouchContact(ev.p[i].id, down, ev.p[i].x, ev.p[i].y));
     }
+    pad_.stop();  // a finger on the touchscreen goes first; assign() lifts the other one
+    sendContacts(contacts);
+}
+
+void EvoInputBridge::handleTouchpad(const TouchpadGesture& gesture) {
+    if (!owned_ || (touch_down_ && !pad_.dragging())) {
+        return;
+    }
+    sendTouchpad(pad_.feed(gesture, config_.display_width, config_.display_height,
+                           static_cast<uint32_t>(now_ms_())));
+    if (pad_.dragging() && pad_timer_ == Reactor::kNoTimer) {
+        pad_timer_ = reactor_.startTimer(static_cast<int64_t>(TouchpadDrag::kLostMs), 0, this);
+    }
+}
+
+void EvoInputBridge::sendTouchpad(const TouchpadDrag::Out& out) {
+    for (int i = 0; i < out.n; ++i) {
+        sendContacts(std::vector<hid::TouchContact>(
+            1U, hid::TouchContact(kTouchpadFinger, out.down[i], out.x[i], out.y[i])));
+    }
+}
+
+void EvoInputBridge::sendContacts(const std::vector<hid::TouchContact>& contacts) {
     const std::vector<hid::TouchContact> slotted = touch_slots_.assign(contacts);
     if (slotted.empty()) {
         if (touch_down_) {
@@ -574,6 +620,14 @@ void EvoInputBridge::onTimer(uint32_t timer_id) {
         flushTurnLog();
         return;
     }
+    if (timer_id == pad_timer_) {
+        pad_timer_ = Reactor::kNoTimer;
+        sendTouchpad(pad_.tick(static_cast<uint32_t>(now_ms_())));
+        if (pad_.dragging()) {
+            pad_timer_ = reactor_.startTimer(static_cast<int64_t>(TouchpadDrag::kLostMs), 0, this);
+        }
+        return;
+    }
     if (timer_id != nudge_timer_) {
         return;
     }
@@ -604,6 +658,7 @@ void EvoInputBridge::handleZbe3(const hid::Zbe3Event& hw) {
         logTurn(kTurnController, hw.rotary_delta, kDropNoScreen);
         return;
     }
+    sendTouchpad(pad_.knobUsed(static_cast<uint32_t>(now_ms_())));
     hid::Zbe3Event effective = hw;
     if (!config_.menu_to_carplay) {
         effective.button_mask = static_cast<uint8_t>(effective.button_mask & ~hid::zbe3::kBtnMenu);
@@ -875,6 +930,10 @@ void EvoInputBridge::volLevelThunk(const VolumeLevel& level, void* user) {
 
 void EvoInputBridge::audioBtnThunk(void* user) {
     static_cast<EvoInputBridge*>(user)->submitAudioButton();
+}
+
+void EvoInputBridge::touchpadThunk(const TouchpadGesture& gesture, void* user) {
+    static_cast<EvoInputBridge*>(user)->submitTouchpad(gesture);
 }
 
 void EvoInputBridge::droppedThunk(const char* name, int delta, const char* why, void* user) {

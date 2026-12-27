@@ -873,6 +873,18 @@ struct ListenerRecord : public plat::EvoInputListener {
 // 1. Touch packet parsing, reassembly, and TouchTracker state machine
 // =============================================================================================
 
+/// A gesture of the controller's touch surface.
+plat::TouchpadGesture pad(uint8_t state, int dx, int dy, uint8_t fingers = 1U,
+                          uint8_t gesture = plat::kTouchpadPan) {
+    plat::TouchpadGesture g;
+    g.gesture = gesture;
+    g.state = state;
+    g.fingers = fingers;
+    g.dx = dx;
+    g.dy = dy;
+    return g;
+}
+
 TEST_CASE(testIpv4UdpAndTouchMagic) {
     const uint8_t payload[6] = {0xB0U, 0x04U, 0x80U, 0x02U, 0x11U, 0x22U};
     CHECK(plat::isTouchPdu(payload, sizeof(payload)));
@@ -1647,6 +1659,24 @@ TEST_CASE(testEvoInputBridgeE2eOverEncryptedEventChannel) {
     std::vector<bplist::Value> rel_cmds;
     REQUIRE(phone.readEventCommands(4U, rel_cmds, 2000));
     CHECK_EQ(4U, rel_cmds.size());
+
+    // The controller's touch surface is a finger on the picture; turning the controller lifts it.
+    bridge.setOwned(true);
+    bridge.setClockForTest(&fakePttClock);
+    g_fake_ptt_ms = 900000U;  // long after the last press of the controller
+    const uint64_t touch_before = bridge.touchReportsSent();
+    bridge.handleTouchpad(pad(plat::kTouchpadStart, 0, 0));
+    bridge.handleTouchpad(pad(plat::kTouchpadMove, 400, 0));
+    CHECK_EQ(touch_before + 2U, bridge.touchReportsSent());
+    CHECK(bridge.touchDown());
+    hid::Zbe3Event turn_ev;
+    turn_ev.rotary_delta = 1;
+    bridge.handleZbe3(turn_ev);
+    CHECK_EQ(touch_before + 3U, bridge.touchReportsSent());
+    CHECK(!bridge.touchDown());
+    std::vector<bplist::Value> pad_cmds;
+    REQUIRE(phone.readEventCommands(5U, pad_cmds, 2000));
+    bridge.setOwned(false);
 
     // 7. Steering wheel voice key: a long hold stays iDrive's, a short press starts Siri on release.
     bridge.setOwned(true);
@@ -4005,7 +4035,7 @@ const char kTouchGets[] =
     "e5.03.c41 e5.03.c42 e5.03.c43 e5.03.c44 e5.03.c45 ";
 const char kGearGets[] = "05.00.228 05.00.22c ";
 const unsigned kKeptGets = 28U;  // all three together
-const char kTouchAsked[] = "asked the controller for its touch functions (Keep logs is on, #54)";
+const char kTouchAsked[] = "asked the controller for its touch functions (#54)";
 
 /// The payloads of the Sets that switch touch reports on, one per line; "?" for any other message
 /// that is not a read-only Get.
@@ -4235,12 +4265,118 @@ TEST_CASE(knobSwitchesTouchReportsOnWhenCarPlayTakesTheScreen) {
     knob.stop();
     CHECK_EQ(expected, sentTouchSets(fake));
     CHECK_EQ(1, countLines(log, "the controller has a touch surface: status of E5.01 fkt 0xc43 (#54)"));
-    CHECK_EQ(2, countLines(log, "asked the controller to report touch (counter 1; Keep logs is on, #54)"));
-    CHECK_EQ(1, countLines(log, "asked the controller to report touch (counter 0; Keep logs is on, #54)"));
+    CHECK_EQ(2, countLines(log, "asked the controller to report touch (counter 1; #54)"));
+    CHECK_EQ(1, countLines(log, "asked the controller to report touch (counter 0; #54)"));
     CHECK_EQ(1, countLines(log, "CarPlay left the screen"));
     CHECK_EQ(2, countLines(log, "CarPlay has the screen"));
     plat::setLogSink(NULL, NULL);
     g_fake_vmost = NULL;
+}
+
+void countGesture(const plat::TouchpadGesture& g, void* user) {
+    std::vector<int>* seen = static_cast<std::vector<int>*>(user);
+    seen->push_back(g.dx);
+    seen->push_back(g.dy);
+}
+
+// With the touch surface in use the controller is asked for it without "Keep logs" too, its gestures
+// are passed on only while CarPlay has the screen, and nothing of it is logged.
+TEST_CASE(knobPassesTouchSurfaceOnWithoutKeptLog) {
+    FakeVmostServer fake;
+    REQUIRE(fake.init());
+    g_fake_vmost = &fake;
+    KnobLog log;
+    plat::setLogSink(&KnobLog::sink, &log);
+    plat::EvoKnob knob;
+    std::vector<int> seen;
+    knob.setTouchpadCallback(&countGesture, &seen);
+    knob.setOwned(true);
+    REQUIRE(knob.start(fakeKnobConfig(), NULL, NULL));
+    waitFakeGets(fake, 16U + 10U);
+    CHECK_EQ(std::string(kUsualGets) + kTouchGets, sentGets(fake));
+    REQUIRE(fake.inject(0xE5U, 0x01U, 0xC43U, plat::kMostOpStatus, kNoTouch, 11U));
+    waitFakeGets(fake, 16U + 11U);
+    sleepMs(50);
+    CHECK_EQ(std::string("0100ff000000bf01\n"), sentTouchSets(fake));
+    const uint8_t pan[11] = {0x03U, 0x07U, 0xCFU, 0x08U, 0x03U, 0x02U, 0U, 0U, 0U, 0U, 0x01U};
+    REQUIRE(fake.inject(0xE5U, 0x01U, 0xC43U, plat::kMostOpStatus, pan, 11U));
+    waitFakeRead(fake);
+    sleepMs(50);
+    knob.setOwned(false);
+    REQUIRE(fake.inject(0xE5U, 0x01U, 0xC43U, plat::kMostOpStatus, pan, 11U));
+    waitFakeRead(fake);
+    sleepMs(50);
+    knob.stop();
+    REQUIRE(seen.size() == 2U);
+    CHECK_EQ(-48, seen[0]);
+    CHECK_EQ(4, seen[1]);
+    CHECK_EQ(0, countLines(log, "touch gesture: pan, state move, dx -48, dy +4, 1 finger; "
+                                "11 bytes: 03 07 cf 08 03 02 00 00 00 00 01"));
+    plat::setLogSink(NULL, NULL);
+    g_fake_vmost = NULL;
+}
+
+TEST_CASE(touchpadDragMovesFromTheMiddle) {
+    typedef plat::TouchpadDrag D;
+    const uint8_t start = plat::kTouchpadStart, move = plat::kTouchpadMove, end = plat::kTouchpadEnd;
+    // The first long swipe of the F20 in #54.
+    D d;
+    CHECK_EQ(0, d.feed(pad(start, 0, 0), 800, 480, 1000U).n);
+    CHECK_EQ(0, d.feed(pad(move, -72, 28), 800, 480, 1080U).n);
+    D::Out o = d.feed(pad(move, -352, 56), 800, 480, 1160U);
+    REQUIRE(o.n == 2);
+    CHECK(o.down[0] && o.down[1]);
+    CHECK_EQ(400, o.x[0]);
+    CHECK_EQ(240, o.y[0]);
+    CHECK_EQ(400 - 68, o.x[1]);
+    CHECK_EQ(240 + 9, o.y[1]);
+    o = d.feed(pad(move, -1884, 128), 800, 480, 1240U);
+    REQUIRE(o.n == 1);
+    CHECK_EQ(400 - 367, o.x[0]);
+    o = d.feed(pad(end, -1908, 136), 800, 480, 1320U);
+    REQUIRE(o.n == 1);
+    CHECK(!o.down[0]);
+    CHECK_EQ(400 - 372, o.x[0]);
+    CHECK(!d.dragging());
+    // Never off the picture, on the widest screen too.
+    d.feed(pad(start, 0, 0), 1440, 540, 2000U);
+    o = d.feed(pad(move, 2048, -2047), 1440, 540, 2080U);
+    REQUIRE(o.n == 2);
+    CHECK(o.x[1] < 1440 && o.x[1] > 1300);
+    CHECK_EQ(10, o.y[1]);
+    CHECK_EQ(0, d.tick(2080U + D::kLostMs - 1U).n);
+    o = d.tick(2080U + D::kLostMs);  // the end was lost
+    REQUIRE(o.n == 1);
+    CHECK(!o.down[0]);
+    CHECK_EQ(0, d.feed(pad(move, 1000, 0), 1440, 540, 3000U).n);  // still that gesture
+}
+
+TEST_CASE(touchpadIgnoresTapsTwoFingersAndTheHandOnTheKnob) {
+    typedef plat::TouchpadDrag D;
+    const uint8_t start = plat::kTouchpadStart, move = plat::kTouchpadMove, end = plat::kTouchpadEnd;
+    D d;
+    // A tap comes with a small pan and with the finger's place where a pan has a distance.
+    d.feed(pad(start, 0, 0), 800, 480, 100U);
+    d.feed(pad(move, -4, 60), 800, 480, 180U);
+    CHECK_EQ(0, d.feed(pad(end, 633, 1481, 1U, 1U), 800, 480, 200U).n);
+    CHECK_EQ(0, d.feed(pad(end, -4, 60), 800, 480, 260U).n);
+    CHECK_EQ(0, d.feed(pad(move, 900, 0, 2U), 800, 480, 400U).n);
+    CHECK_EQ(0, d.feed(pad(end, 900, 0, 2U), 800, 480, 480U).n);
+    // Turning the controller ends a drag, and the hand on it starts none until it is lifted.
+    d.feed(pad(start, 0, 0), 800, 480, 1000U);
+    CHECK_EQ(2, d.feed(pad(move, 500, 0), 800, 480, 1080U).n);
+    D::Out o = d.knobUsed(1100U);
+    REQUIRE(o.n == 1);
+    CHECK(!o.down[0]);
+    CHECK_EQ(0, d.knobUsed(1150U).n);
+    CHECK_EQ(0, d.feed(pad(move, 800, 0), 800, 480, 1160U).n);
+    CHECK_EQ(0, d.feed(pad(move, 900, 0), 800, 480, 1150U + D::kKnobMs + 50U).n);
+    CHECK_EQ(0, d.feed(pad(end, 900, 0), 800, 480, 1900U).n);
+    d.feed(pad(start, 0, 0), 800, 480, 2000U);
+    CHECK_EQ(2, d.feed(pad(move, 500, 0), 800, 480, 2080U).n);
+    o = d.feed(pad(move, 600, 0, 2U), 800, 480, 2160U);  // a second finger
+    REQUIRE(o.n == 1);
+    CHECK(!o.down[0]);
 }
 
 // Without "Keep logs" not one message more or different goes out, whatever the controller reports.

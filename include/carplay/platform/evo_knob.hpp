@@ -27,6 +27,7 @@
 #include "carplay/platform/evo_ccs.hpp"
 #include "carplay/platform/thread.hpp"
 #include "carplay/platform/thumbwheel.hpp"
+#include "carplay/platform/touchpad.hpp"
 #include "carplay/platform/vmost_client.hpp"
 
 namespace carplay {
@@ -174,6 +175,9 @@ public:
     /// until the connection ends, also when the log is no longer kept.
     typedef void (*GearCallback)(bool reverse, void* user);
 
+    /// A finger on the controller's touch surface while CarPlay is on screen (#54, touchpad.hpp).
+    typedef void (*TouchpadCallback)(const TouchpadGesture& gesture, void* user);
+
     EvoKnob();
     ~EvoKnob();
 
@@ -191,6 +195,9 @@ public:
     void setAudioButtonCallback(AudioButtonCallback cb, void* user);
     void setDroppedCallback(DroppedCallback cb, void* user);
     void setGearCallback(GearCallback cb, void* user);
+    /// With a callback the controller is asked for its touch surface, and to report touch each time
+    /// CarPlay takes the screen, also when the log is not kept.
+    void setTouchpadCallback(TouchpadCallback cb, void* user);
 
     void setQueryOlderImmediately(bool immediate);
     void setApiOverride(const VmostApi* api);
@@ -286,12 +293,14 @@ private:
     detail::EvoCallbackSlot<AudioButtonCallback> audio_btn_slot_;
     detail::EvoCallbackSlot<DroppedCallback> dropped_slot_;
     detail::EvoCallbackSlot<GearCallback> gear_slot_;
+    detail::EvoCallbackSlot<TouchpadCallback> touchpad_slot_;
 
     mutable detail::EvoStateSync state_sync_;
     bool running_;
     bool owned_;
     bool phone_to_idrive_;
     bool log_kept_;
+    bool touchpad_;           // somebody wants the touch surface
     bool touch_reports_due_;  // CarPlay took the screen, the controller was not told yet
 
     bool started_;

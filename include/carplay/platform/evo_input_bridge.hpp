@@ -37,6 +37,7 @@ struct EvoInputBridgeConfig {
     int32_t display_height;
     bool menu_to_carplay;
     bool phone_to_idrive;
+    bool controller_touch;  // the controller's touch surface moves CarPlay (#54)
     size_t max_queued_events;
 
     EvoInputBridgeConfig()
@@ -44,6 +45,7 @@ struct EvoInputBridgeConfig {
           display_height(480),
           menu_to_carplay(true),
           phone_to_idrive(false),
+          controller_touch(false),
           max_queued_events(256U) {}
 };
 
@@ -92,6 +94,7 @@ public:
     bool submitMflRotaryTurn(int direction);
     bool submitMflRotaryPress(bool pressed);
     bool submitHardKey(CcsKey key, bool pressed, const char* name);
+    bool submitTouchpad(const TouchpadGesture& gesture);
     bool submitVolumeStep(unsigned steps, uint8_t direction);
     bool submitVolumeLevel(const VolumeLevel& level);
     bool submitAudioButton();
@@ -99,6 +102,7 @@ public:
 
     // Reactor-thread direct handlers.
     void handleTouch(const TouchEventOut& ev);
+    void handleTouchpad(const TouchpadGesture& gesture);
     void handleZbe3(const hid::Zbe3Event& hw);
     void handleMflTelephone(bool pressed);
     void handleMflPtt(bool pressed);
@@ -153,11 +157,13 @@ private:
             kMflSkip = 8,
             kMflRotaryTurn = 9,
             kMflRotaryPress = 10,
-            kDropped = 11
+            kDropped = 11,
+            kTouchpad = 12
         };
         Type type;
         TouchEventOut touch;
         hid::Zbe3Event zbe3;
+        TouchpadGesture pad;
         bool pressed;
         int skip_dir;
         bool skip_panel;
@@ -195,6 +201,7 @@ private:
     static void volStepThunk(unsigned steps, uint8_t dir, void* user);
     static void volLevelThunk(const VolumeLevel& level, void* user);
     static void audioBtnThunk(void* user);
+    static void touchpadThunk(const TouchpadGesture& gesture, void* user);
     static void droppedThunk(const char* name, int delta, const char* why, void* user);
 
     bool enqueue(const QueuedItem& item);
@@ -203,6 +210,8 @@ private:
     virtual void onTimer(uint32_t timer_id);
     /// False only when the report could not be sent.
     bool sendKnobState(const hid::KnobState& state);
+    void sendTouchpad(const TouchpadDrag::Out& out);
+    void sendContacts(const std::vector<hid::TouchContact>& contacts);
     bool startNudge();
     void cancelNudge();
     void armNudgeTimer(uint32_t delay_ms);
@@ -232,6 +241,8 @@ private:
 
     hid::TouchSlots touch_slots_;
     bool touch_down_;
+    TouchpadDrag pad_;
+    uint32_t pad_timer_;
     uint64_t last_press_ms_;
     hid::KnobState last_knob_state_;
     int32_t tilt_x_;  // direction the controller is held in, 0/0 = centred

@@ -21,8 +21,7 @@ const uint8_t kCcsInstances[] = {0x01U, 0x03U, 0x05U};
 const uint16_t kCcs35upFunctions[] = {0xC46U, 0xC47U, 0xC4FU};
 const uint16_t kOlderCcsFunctions[] = {0xC10U, 0xC20U};
 
-/// A probe for #54, active only while the log is kept, and only logged. A controller with a touch
-/// surface reports gestures (0xC43) and the finger's position (0xC44) on E5.01, but only while touch
+/// The controller's touch surface (#54), used through touchpad.hpp and logged while the log is kept. It reports gestures (0xC43) and the finger's position (0xC44) on E5.01, but only while touch
 /// control (0xC41) is switched on; a 2019 F20 did so with iDrive's own map on the screen and never
 /// with CarPlay. The others are their neighbours.
 const uint16_t kTouchControlFkt = 0xC41U;
@@ -298,6 +297,7 @@ EvoKnob::EvoKnob()
       owned_(false),
       phone_to_idrive_(false),
       log_kept_(false),
+      touchpad_(false),
       touch_reports_due_(false),
       started_(false),
       connected_(false),
@@ -417,6 +417,12 @@ void EvoKnob::setDroppedCallback(DroppedCallback cb, void* user) {
 void EvoKnob::setGearCallback(GearCallback cb, void* user) {
     detail::EvoStateLock lock(state_sync_);
     gear_slot_.setAndWaitLocked(cb, user, detail::currentCallbackThreadId(), state_sync_);
+}
+
+void EvoKnob::setTouchpadCallback(TouchpadCallback cb, void* user) {
+    detail::EvoStateLock lock(state_sync_);
+    touchpad_ = cb != NULL;
+    touchpad_slot_.setAndWaitLocked(cb, user, detail::currentCallbackThreadId(), state_sync_);
 }
 
 void EvoKnob::setQueryOlderImmediately(bool immediate) {
@@ -663,18 +669,35 @@ bool EvoKnob::readTouchSurface(const VmostMsgView& m) {
     if (m.op != kMostOpStatus || m.data == NULL || (!gesture && !position)) {
         return false;
     }
+    bool log_kept = false;
+    TouchpadGesture finger;
+    TouchpadCallback cb = NULL;
+    void* user = NULL;
+    uint64_t gen = 0U;
+    const detail::CallbackThreadId tid = detail::currentCallbackThreadId();
+    bool entered = false;
     {
         detail::EvoStateLock lock(state_sync_);
-        if (!log_kept_) {
+        if (!log_kept_ && !touchpad_) {
             return false;
         }
+        log_kept = log_kept_;
+        if (gesture && mode_ == kInputForward && owned_ &&
+            decodeTouchpad(m.data, m.len, finger)) {
+            entered = touchpad_slot_.tryEnterLocked(tid, cb, user, gen);
+        }
+    }
+    if (entered) {
+        cb(finger, user);
+        detail::EvoStateLock lock(state_sync_);
+        touchpad_slot_.exitLocked(tid, gen, state_sync_);
     }
     if (!touch_surface_) {
         touch_surface_ = true;
         CARPLAY_LOG_INFO("knob", "the controller has a touch surface: status of E5.%02x fkt 0x%03x (#54)",
                          m.inst, m.fkt);
     }
-    if (!mayLog(touch_log_)) {
+    if (!log_kept || !mayLog(touch_log_)) {
         return true;
     }
     const PayloadText payload(m);
@@ -1491,15 +1514,15 @@ void EvoKnob::readOlderProtocol() {
     }
 }
 
-/// Opens vmostd's filter for the touch functions (#54), once per connection and only while the log is
-/// kept. readTouchSurface() and logUnhandledController() show the answers.
+/// Opens vmostd's filter for the touch functions (#54), once per connection and only while the touch
+/// surface is used or the log is kept. readTouchSurface() and logUnhandledController() show the answers.
 void EvoKnob::askTouchFunctions() {
     if (touch_asked_) {
         return;
     }
     {
         detail::EvoStateLock lock(state_sync_);
-        if (!log_kept_) {
+        if (!log_kept_ && !touchpad_) {
             return;
         }
     }
@@ -1521,12 +1544,12 @@ void EvoKnob::askTouchFunctions() {
     }
     if (sent) {
         CARPLAY_LOG_INFO("knob",
-                         "asked the controller for its touch functions (Keep logs is on, #54)");
+                         "asked the controller for its touch functions (#54)");
     }
 }
 
-/// An experiment for #54: tells a controller with a touch surface to report it, once each time CarPlay
-/// takes the screen, only while the log is kept. It is the message iDrive sends when one of its own
+/// Tells a controller with a touch surface to report it (#54), once each time CarPlay takes the
+/// screen, only while the surface is used or the log is kept. It is the message iDrive sends when one of its own
 /// screens wants touch. Without an answer to the Get of 0xC43 or 0xC44 nothing is sent, so a controller
 /// without a touch surface never gets it.
 ///
@@ -1534,14 +1557,16 @@ void EvoKnob::askTouchFunctions() {
 /// same one again, so an "off" from carplayd could leave iDrive's map without touch until iDrive
 /// changes the mode. Left on, nothing happens: iDrive ignores the gestures while its own mode is off.
 void EvoKnob::askTouchReports() {
+    bool log_kept = false;
     bool on_screen = false;
     bool screen_changed = false;
     bool ask = false;
     {
         detail::EvoStateLock lock(state_sync_);
-        if (!log_kept_) {
+        if (!log_kept_ && !touchpad_) {
             return;
         }
+        log_kept = log_kept_;
         on_screen = owned_;
         screen_changed = on_screen != screen_logged_;
         if (touch_reports_due_ && mode_ == kInputForward && touch_surface_ &&
@@ -1552,6 +1577,8 @@ void EvoKnob::askTouchReports() {
     }
     if (screen_changed) {
         screen_logged_ = on_screen;
+    }
+    if (screen_changed && log_kept) {
         CARPLAY_LOG_INFO("knob", "CarPlay %s the screen", on_screen ? "has" : "left");
     }
     if (!ask) {
@@ -1568,7 +1595,7 @@ void EvoKnob::askTouchReports() {
     }
     touch_reports_asked_ = true;
     CARPLAY_LOG_INFO("knob",
-                     "asked the controller to report touch (counter %u; Keep logs is on, #54)",
+                     "asked the controller to report touch (counter %u; #54)",
                      static_cast<unsigned>(on[0]));
 }
 
