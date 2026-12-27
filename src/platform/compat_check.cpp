@@ -1177,10 +1177,17 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
     }
 
     // 4. ALPS Bluetooth & SPP compatibility report
+    std::string ap_detail;
+    bool ap_active = false;
+    bool ap_capable = false;
     {
         const BtTransportCapability bt_cap = ops.probeBtCapability();
         report.add(kCompatLineInfo, "bt_backend", formatBtTransportCapability(bt_cap));
-        const AlpsCompatReport alps_rep = ops.probeAlpsCompat(bt_cap, usb_mode);
+        // Without its own Wi-Fi the unit runs CarPlay over USB only, where Bluetooth does not matter:
+        // an unknown Bluetooth module must not stop the installation (#88).
+        ops.queryApWland(ap_detail, ap_active, ap_capable);
+        const AlpsCompatReport alps_rep =
+            ops.probeAlpsCompat(bt_cap, usb_mode || (!ap_active && !ap_capable));
         report.add(mapAlpsCompatLevel(alps_rep.alps.level), "alps", alps_rep.alps.detail);
         report.add(mapAlpsCompatLevel(alps_rep.uuid.level), "uuid", alps_rep.uuid.detail);
         report.add(mapAlpsCompatLevel(alps_rep.spp.level), "spp", alps_rep.spp.detail);
@@ -1188,10 +1195,6 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
 
     // 5. AP / wland + mDNS availability
     {
-        std::string ap_detail;
-        bool ap_active = false;
-        bool ap_capable = false;
-        ops.queryApWland(ap_detail, ap_active, ap_capable);
         if (ap_active) {
             report.add(kCompatLineOk, "ap", ap_detail);
         } else if (ap_capable) {

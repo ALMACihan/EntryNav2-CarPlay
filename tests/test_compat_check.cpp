@@ -487,6 +487,14 @@ TEST_CASE(compatAlpsFailBlocksWirelessOnlyNotUsbMode) {
     CHECK_EQ(static_cast<int>(plat::kCompatLineBlock),
              static_cast<int>(findLine(wireless_rep, "alps")->level));
 
+    // A unit without its own Wi-Fi runs over USB only, asked for or not (#88).
+    ops.ap_active = false;
+    ops.ap_capable = false;
+    const plat::CompatReport no_wifi_rep = plat::runCompatChecks(cfg, &ops);
+    CHECK(!no_wifi_rep.hasBlockingFailure());
+    CHECK_EQ(0, no_wifi_rep.exitCode());
+    ops.ap_capable = true;
+
     cfg.usb_mode = true;
     const plat::CompatReport usb_rep = plat::runCompatChecks(cfg, &ops);
     CHECK(!usb_rep.hasBlockingFailure());
