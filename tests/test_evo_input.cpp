@@ -4342,27 +4342,143 @@ TEST_CASE(touchpadDragMovesFromTheMiddle) {
     CHECK(o.down[0] && o.down[1]);
     CHECK_EQ(400, o.x[0]);
     CHECK_EQ(240, o.y[0]);
-    CHECK_EQ(400 - 68, o.x[1]);
-    CHECK_EQ(240 - 9, o.y[1]);  // the controller counts up, the picture down
-    o = d.feed(pad(move, -1884, 128), 800, 480, 1240U);
+    CHECK_EQ(400 - 68 / 4, o.x[1]);  // the first of four steps
+    o = d.tick(1160U + D::kSmoothMs);
     REQUIRE(o.n == 1);
-    CHECK_EQ(400 - 367, o.x[0]);
-    o = d.feed(pad(end, -1908, 136), 800, 480, 1320U);
+    CHECK_EQ(400 - 68, o.x[0]);
+    CHECK_EQ(240 - 9, o.y[0]);  // the controller counts up, the picture down
+    CHECK_EQ(0, d.tick(1160U + D::kSmoothMs + 8U).n);  // there
+    d.feed(pad(move, -1500, 128), 800, 480, 1240U);
+    o = d.tick(1240U + D::kSmoothMs);
+    REQUIRE(o.n == 1);
+    CHECK_EQ(400 - 292, o.x[0]);
+    // Lifted where the finger was: this one took too long for a swipe.
+    d.feed(pad(move, -1500, 128), 800, 480, 1840U);
+    o = d.feed(pad(end, -1500, 128), 800, 480, 1920U);
     REQUIRE(o.n == 1);
     CHECK(!o.down[0]);
-    CHECK_EQ(400 - 372, o.x[0]);
+    CHECK_EQ(400 - 292, o.x[0]);
     CHECK(!d.dragging());
     // Never off the picture, on the widest screen too.
     d.feed(pad(start, 0, 0), 1440, 540, 2000U);
     o = d.feed(pad(move, 2048, -2047), 1440, 540, 2080U);
     REQUIRE(o.n == 2);
-    CHECK(o.x[1] < 1440 && o.x[1] > 1300);
-    CHECK_EQ(540 - 1 - 10, o.y[1]);
+    o = d.tick(2080U + D::kSmoothMs);
+    REQUIRE(o.n == 1);
+    CHECK(o.x[0] < 1440 && o.x[0] > 1250);
+    CHECK_EQ(540 - 1 - 10, o.y[0]);
     CHECK_EQ(0, d.tick(2080U + D::kLostMs - 1U).n);
     o = d.tick(2080U + D::kLostMs);  // the end was lost
     REQUIRE(o.n == 1);
     CHECK(!o.down[0]);
     CHECK_EQ(0, d.feed(pad(move, 1000, 0), 1440, 540, 3000U).n);  // still that gesture
+}
+
+namespace {
+/// Plays a gesture along x: one report every 80 ms, a tick every 16 ms, until the finger is lifted.
+struct PadPlay {
+    std::vector<uint32_t> ms;
+    std::vector<int> x;
+    int lifts;
+    bool moved_after_lift;
+
+    PadPlay(const int* dx, size_t n, int slope = 0) : lifts(0), moved_after_lift(false) {
+        plat::TouchpadDrag d;
+        for (uint32_t t = 0U; t < n * 80U + 200U; t += 16U) {
+            if (t % 80U == 0U && t / 80U < n) {
+                const size_t i = t / 80U;
+                const uint8_t state = i == 0U ? plat::kTouchpadStart
+                                              : i + 1U == n ? plat::kTouchpadEnd : plat::kTouchpadMove;
+                add(d.feed(pad(state, dx[i], slope * dx[i]), 800, 480, 1000U + t), t);
+            } else {
+                add(d.tick(1000U + t), t);
+            }
+        }
+    }
+    void add(const plat::TouchpadDrag::Out& o, uint32_t t) {
+        for (int i = 0; i < o.n; ++i) {
+            moved_after_lift = moved_after_lift || lifts > 0;
+            lifts += o.down[i] ? 0 : 1;
+            ms.push_back(t);
+            x.push_back(o.x[i]);
+        }
+    }
+    /// Pixels a second over the last 32 ms or more before the finger was lifted; + is right.
+    int speedAtTheEnd() const {
+        for (size_t i = x.size(); i-- > 0U;) {
+            if (ms.back() - ms[i] >= 32U) {
+                return (x.back() - x[i]) * 1000 / static_cast<int>(ms.back() - ms[i]);
+            }
+        }
+        return 0;
+    }
+    int longestStep() const {
+        int most = 0;
+        for (size_t i = 1U; i < x.size(); ++i) {
+            most = std::max(most, abs(x[i] - x[i - 1U]));
+        }
+        return most;
+    }
+};
+}  // namespace
+
+// The page swipes of the F20 in #54. Several stop at the rim of the small surface before the finger is
+// lifted, less than half the picture from where they began: the iPhone put the page back.
+TEST_CASE(touchpadSwipeTurnsThePage) {
+    static const int kSwipes[][9] = {
+        {0, 136, 584, 1144, 1312},
+        {0, -28, -336, -780, -1092, -1120},
+        {0, -16, -244, -656, -772},
+        {0, 128, 884, 920},
+        {0, 56, 836, 1572, 1572},
+        {0, 0, -328, -1148, -1724, -1724},
+        {0, -484, -1432, -1672, -1672},
+        {0, 184, 1276, 1276},
+        {0, 76, 780, 1584, 1616, 1616},
+        {0, 56, 344, 908, 1504, 1884, 1952, 1952},
+        {0, -20, -444, -1032, -1588, -1840, -1884, -1900, -1908},
+        {0, -148, -1172, -1740, -1888, -1940, -1940}};
+    static const size_t kReports[] = {5, 6, 5, 4, 5, 6, 5, 4, 6, 8, 9, 7};
+    for (size_t i = 0; i < sizeof(kReports) / sizeof(kReports[0]); ++i) {
+        const PadPlay p(kSwipes[i], kReports[i]);
+        CHECK_EQ(1, p.lifts);
+        CHECK(!p.moved_after_lift);
+        const int speed = kSwipes[i][kReports[i] - 1U] > 0 ? p.speedAtTheEnd() : -p.speedAtTheEnd();
+        CHECK(speed >= 900 && speed <= 2500);  // all alike
+        CHECK(p.longestStep() <= 60);          // no jumps
+        for (size_t k = 0; k < p.x.size(); ++k) {
+            CHECK(p.x[k] >= 16 && p.x[k] <= 783);
+        }
+    }
+}
+
+TEST_CASE(touchpadOnlySwipesGoOnMoving) {
+    // Turned back, too short, too slow, and up or down as much as sideways.
+    static const int kBack[] = {0, -300, -1200, -1000, -600, -500, -500};
+    static const int kShort[] = {0, 0, 264, 284, 284, 284};
+    static const int kSlow[] = {0, 200, 400, 600, 800, 900, 1000, 1000, 1000, 1000, 1000, 1000};
+    static const int kSteep[] = {0, 300, 900, 1200, 1200, 1200};
+    CHECK_EQ(0, PadPlay(kBack, 7U).speedAtTheEnd());
+    CHECK_EQ(0, PadPlay(kShort, 6U).speedAtTheEnd());
+    CHECK_EQ(0, PadPlay(kSlow, 12U).speedAtTheEnd());
+    CHECK_EQ(0, PadPlay(kSteep, 6U, 1).speedAtTheEnd());
+    // The next finger, or the hand on the controller, during the last steps: one lift, and it works.
+    typedef plat::TouchpadDrag D;
+    const uint8_t start = plat::kTouchpadStart, move = plat::kTouchpadMove, end = plat::kTouchpadEnd;
+    for (int knob = 0; knob < 2; ++knob) {
+        D d;
+        d.feed(pad(start, 0, 0), 800, 480, 1000U);
+        d.feed(pad(move, 900, 0), 800, 480, 1080U);
+        D::Out o = d.feed(pad(end, 1200, 0), 800, 480, 1160U);
+        REQUIRE(o.n == 1);
+        CHECK(o.down[0]);
+        CHECK(d.dragging());
+        o = knob != 0 ? d.knobUsed(1170U) : d.feed(pad(start, 0, 0), 800, 480, 1170U);
+        REQUIRE(o.n == 1);
+        CHECK(!o.down[0]);
+        CHECK_EQ(0, d.tick(1190U).n);
+        CHECK_EQ(knob != 0 ? 0 : 2, d.feed(pad(move, 500, 0), 800, 480, 1250U).n);
+    }
 }
 
 TEST_CASE(touchpadIgnoresTapsTwoFingersAndTheHandOnTheKnob) {
@@ -4405,14 +4521,19 @@ TEST_CASE(touchpadTwoFingersZoom) {
     CHECK_EQ(520, o.x[0]);  // clear of the list on the left and of each other
     CHECK_EQ(240 - 75, o.y[0]);
     CHECK_EQ(240 + 75, o.second_y[0]);
-    CHECK_EQ(240 - 82, o.y[1]);
+    CHECK(o.y[1] < 240 - 75 && o.y[1] > 240 - 82);  // on the way there
+    o = d.tick(100U + D::kSmoothMs);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK_EQ(240 - 82, o.y[0]);
     // The pan and the long press reported in between change nothing.
     CHECK_EQ(0, d.feed(pad(end, -24, -20, 1U), 800, 480, 140U).n);
     CHECK_EQ(0, d.feed(pad(end, -735, -671, 2U, 2U), 800, 480, 160U).n);
-    o = d.feed(zoomed(spread, move, 192U), 800, 480, 180U);
+    d.feed(zoomed(spread, move, 192U), 800, 480, 180U);
+    o = d.tick(180U + D::kSmoothMs);
     REQUIRE(o.n == 1 && o.two);
     CHECK_EQ(240 - 144, o.y[0]);
-    o = d.feed(zoomed(spread, move, 254U), 800, 480, 260U);
+    d.feed(zoomed(spread, move, 254U), 800, 480, 260U);
+    o = d.tick(260U + D::kSmoothMs);
     REQUIRE(o.n == 1);
     CHECK_EQ(240 - 190, o.y[0]);
     // They rest for 3 s without a report, then the end comes.
@@ -4434,10 +4555,12 @@ TEST_CASE(touchpadTwoFingersZoom) {
     o = d.feed(zoomed(pinch, move, 100U), 800, 480, 3740U);
     REQUIRE(o.n == 1 && o.two);
     CHECK_EQ(240 - 192, o.y[0]);
-    o = d.feed(zoomed(pinch, move, 50U), 800, 480, 3820U);
+    d.feed(zoomed(pinch, move, 50U), 800, 480, 3820U);
+    o = d.tick(3820U + D::kSmoothMs);
     REQUIRE(o.n == 1);
     CHECK_EQ(240 - 96, o.y[0]);
-    o = d.feed(zoomed(pinch, move, 5U), 800, 480, 3900U);  // never on top of each other
+    d.feed(zoomed(pinch, move, 5U), 800, 480, 3900U);  // never on top of each other
+    o = d.tick(3900U + D::kSmoothMs);  // never on top of each other
     REQUIRE(o.n == 1);
     CHECK_EQ(240 - 20, o.y[0]);
     // A lost end and the hand on the controller lift both fingers.

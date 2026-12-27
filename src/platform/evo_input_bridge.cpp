@@ -537,7 +537,7 @@ void EvoInputBridge::handleTouchpad(const TouchpadGesture& gesture) {
     sendTouchpad(pad_.feed(gesture, config_.display_width, config_.display_height,
                            static_cast<uint32_t>(now_ms_())));
     if (pad_.dragging() && pad_timer_ == Reactor::kNoTimer) {
-        pad_timer_ = reactor_.startTimer(static_cast<int64_t>(TouchpadDrag::kLostMs), 0, this);
+        pad_timer_ = reactor_.startTimer(static_cast<int64_t>(TouchpadDrag::kStepMs), 0, this);
     }
 }
 
@@ -629,7 +629,7 @@ void EvoInputBridge::onTimer(uint32_t timer_id) {
         pad_timer_ = Reactor::kNoTimer;
         sendTouchpad(pad_.tick(static_cast<uint32_t>(now_ms_())));
         if (pad_.dragging()) {
-            pad_timer_ = reactor_.startTimer(static_cast<int64_t>(TouchpadDrag::kLostMs), 0, this);
+            pad_timer_ = reactor_.startTimer(static_cast<int64_t>(TouchpadDrag::kStepMs), 0, this);
         }
         return;
     }
