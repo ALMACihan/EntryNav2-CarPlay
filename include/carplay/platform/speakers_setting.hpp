@@ -18,6 +18,8 @@ enum SpeakersSetting {
     // Menu "Wireless dongle" with "Car speakers" unticked. A dongle is the CarPlay accessory for the
     // iPhone and sends calls and music through CarPlay only, whatever we offer: with the sound left
     // on Bluetooth a call was silent and the other person heard a growl (car log of 2026-12-24).
+    // Other dongles leave calls on the car's Bluetooth, where they work (#66): then the driver unticks
+    // "Car speakers".
     kSpeakersForDongle = 2
 };
 
@@ -35,6 +37,22 @@ inline SpeakersSetting carSpeakersSetting(const std::string& data_dir) {
         return kSpeakersForDongle;
     }
     return kSpeakersOff;
+}
+
+/// Menu "Car speakers" was pressed. Returns whether they are on now.
+inline bool toggleCarSpeakers(const std::string& data_dir) {
+    const std::string ticked = joinPath(data_dir, contract::kSpeakersFlagName);
+    const std::string refused = joinPath(data_dir, contract::kSpeakersRefusedName);
+    if (carSpeakersSetting(data_dir) != kSpeakersOff) {
+        removeFile(ticked);
+        if (wirelessDongleTicked(data_dir)) {
+            writeFileAtomic(refused, NULL, 0U);  // or the dongle turns them on again
+        }
+    } else {
+        writeFileAtomic(ticked, NULL, 0U);
+        removeFile(refused);
+    }
+    return carSpeakersSetting(data_dir) != kSpeakersOff;
 }
 
 }  // namespace platform

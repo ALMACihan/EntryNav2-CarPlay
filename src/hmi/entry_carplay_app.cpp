@@ -2228,12 +2228,9 @@ bool onSpeakersToggle(void*, const BmwParcelStorage&) {
         if (guardedByOverlay()) {
             return true;
         }
-        if (carSpeakersSetting(g_data_dir) == kSpeakersForDongle) {
-            // Unticked it would leave calls without sound: the tick stays.
-            appLog("setting %s: stays on with a wireless dongle", contract::kSpeakersFlagName);
-        } else if (toggleFlag(contract::kSpeakersFlagName)) {
-            removeFile(dataPath(contract::kSpeakersRefusedName));
-        }
+        const bool on = toggleCarSpeakers(g_data_dir);
+        appLog("setting %s: %s", contract::kSpeakersFlagName, on ? "on" : "off");
+        g_settings_restart = true;
         syncSettingsModels(g_run_app);
         return true;
     } catch (...) {

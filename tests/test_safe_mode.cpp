@@ -630,6 +630,25 @@ TEST_CASE(wirelessDongleTurnsCarSpeakersOn) {
     removeTempDir(dir);
 }
 
+// Some dongles leave calls on the car's Bluetooth: the driver can untick "Car speakers" (#66).
+TEST_CASE(carSpeakersCanBeUntickedWithADongle) {
+    namespace contract = plat::contract;
+    const std::string dir = makeTempDir("speakers_toggle");
+    const std::string dongle = plat::joinPath(dir, contract::kDongleFlagName);
+    CHECK(plat::toggleCarSpeakers(dir));  // without a dongle: on, off
+    CHECK(!plat::toggleCarSpeakers(dir));
+    REQUIRE(plat::writeFileAtomic(dongle, NULL, 0U));
+    CHECK(plat::carSpeakersSetting(dir) == plat::kSpeakersForDongle);
+    CHECK(!plat::toggleCarSpeakers(dir));
+    CHECK(plat::carSpeakersSetting(dir) == plat::kSpeakersOff);  // at the next start too
+    CHECK(plat::wirelessDongleTicked(dir));
+    CHECK(plat::toggleCarSpeakers(dir));
+    CHECK(plat::carSpeakersSetting(dir) == plat::kSpeakersTicked);
+    CHECK(!plat::toggleCarSpeakers(dir));  // ticked by hand, then off: not on again for the dongle
+    CHECK(plat::carSpeakersSetting(dir) == plat::kSpeakersOff);
+    removeTempDir(dir);
+}
+
 TEST_CASE(parsesUsbOwnIsolationKeys) {
     // alpha.10 Path A: usb_own_isolate defaults ON (wired works with ddp_handoff=0), rollback 0.
     const std::string dir = makeTempDir("safe_mode_usbown");
