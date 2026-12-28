@@ -549,6 +549,39 @@ func TestNoSpace(t *testing.T) {
 	sameSnapshot(t, before, snapshot(t, u))
 }
 
+// ext4 keeps some blocks for root and df does not count them as available. The app is root (#90).
+func TestReservedSpaceCounts(t *testing.T) {
+	t.Parallel()
+	u, c := connect(t)
+	file := pack(t, "1.0.0", nil)
+	put(t, u, "fake/df.root", "0")
+	put(t, u, "fake/df.reserved", "900")
+	_, err := c.Install(t.Context(), file, "1.0.0", api.Reporter{})
+	wantCode(t, err, api.ErrNoSpace)
+	put(t, u, "fake/df.reserved", "20000")
+	if _, err = c.Install(t.Context(), file, "1.0.0", api.Reporter{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParseReservedSpace(t *testing.T) {
+	for _, f := range []struct {
+		columns string
+		want    int64
+	}{
+		{"/dev/mmcblk0p3 500000 480000 0 100% /", 20000},
+		{"/dev/mmcblk0p3 500000 500000 0 100% /", 0},
+		{"tmpfs 500000 100000 400000 20% /", 400000},
+		{"overlay 267582456 18010569053857272 3632435694 0% /", 3632435694}, // nonsense: as df says
+		{"/dev/x - - 7000 50% /", 7000},
+	} {
+		free, _ := parseSpace("@@root\nFilesystem 1K-blocks Used Available Use% Mounted on\n" + f.columns + "\n")
+		if free["root"] != f.want {
+			t.Errorf("%s: %d", f.columns, free["root"])
+		}
+	}
+}
+
 func TestParseSpace(t *testing.T) {
 	free, used := parseSpace(`@@tmp
 Filesystem           1K-blocks      Used Available Use% Mounted on
@@ -556,7 +589,7 @@ tmpfs                   204800      1024    203776   0% /tmp
 @@root
 Filesystem           1K-blocks      Used Available Use% Mounted on
 /dev/disk/by-partlabel/system
-                        500000    100000     12345  98% /
+                        500000    487655     12345  98% /
 @@data
 df: /var/local/data: can't find mount point
 @@used

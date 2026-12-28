@@ -138,7 +138,8 @@ file_mode() {
 }
 
 # Free kilobytes on the filesystem that holds $1 (or its nearest existing parent); empty if df
-# cannot tell. CARPLAY_TEST_FREE_KB overrides the reading for the fake-root tests.
+# cannot tell. ext4 keeps blocks for root that df does not count as available; the installer is
+# root, so size minus used counts (#90). CARPLAY_TEST_FREE_KB overrides the reading for the fake-root tests.
 free_kb() {
     if [ -n "${CARPLAY_TEST_FREE_KB:-}" ]; then
         printf '%s\n' "$CARPLAY_TEST_FREE_KB"
@@ -149,7 +150,12 @@ free_kb() {
         _fk_dir=${_fk_dir%/*}
         [ -n "$_fk_dir" ] || _fk_dir=/
     done
-    df -Pk "$_fk_dir" 2>/dev/null | awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $4 }' || true
+    df -Pk "$_fk_dir" 2>/dev/null | awk '
+        NR == 2 && $4 ~ /^[0-9]+$/ {
+            free = $4 + 0
+            if ($2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $2 - $3 > free) free = $2 - $3
+            printf "%.0f\n", free
+        }' || true
 }
 
 # Stops before anything is changed when a filesystem is too full. A file is copied next to the

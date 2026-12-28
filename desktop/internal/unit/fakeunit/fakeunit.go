@@ -107,6 +107,7 @@ func Dirs() []string {
 //
 //	compat.txt, compat.rc  output and exit code of carplayd --compat
 //	df.tmp, df.root        free KB
+//	df.reserved            KB of / that only root can use; df does not count them as available
 //	cp.fail                cp fails when its arguments contain this text
 //	cp.slow                cp waits two seconds when its arguments contain this text
 //	mount.fail             mount fails
@@ -124,13 +125,15 @@ esac
 `, 0o755},
 		"fake/bin/df": {head + `for p in "$@"; do :; done
 free=200000
+reserved=0
 case "$p" in
 */tmp) [ -f "$F/df.tmp" ] && free=$(cat "$F/df.tmp") ;;
-*/) [ -f "$F/df.root" ] && free=$(cat "$F/df.root") ;;
+*/) [ -f "$F/df.root" ] && free=$(cat "$F/df.root")
+    [ -f "$F/df.reserved" ] && reserved=$(cat "$F/df.reserved") ;;
 esac
 echo "Filesystem           1K-blocks      Used Available Use% Mounted on"
 echo "/dev/disk/by-partlabel/a-long-name-that-busybox-wraps"
-echo "                        500000    100000 $free  20% $p"
+echo "                        500000    $((500000 - free - reserved)) $free  20% $p"
 `, 0o755},
 		"fake/bin/cp": {head + `if [ -f "$F/cp.slow" ]; then case "$*" in *"$(cat "$F/cp.slow")"*) sleep 2 ;; esac; fi
 if [ -f "$F/cp.fail" ]; then case "$*" in *"$(cat "$F/cp.fail")"*)

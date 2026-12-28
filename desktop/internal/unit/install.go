@@ -162,6 +162,7 @@ func (c *Client) checkSpace(ctx context.Context, a *archive, r reports) error {
 
 // parseSpace reads space.sh. BusyBox puts a long device name on its own line, so the columns are
 // taken from all lines together: the free space is the column in front of the first percentage.
+// ext4 keeps blocks for root which are missing there (#90). The app is root: size minus used counts.
 func parseSpace(out string) (free map[string]int64, usedKB int64) {
 	free = map[string]int64{}
 	for _, part := range strings.Split(out, "@@")[1:] {
@@ -180,6 +181,13 @@ func parseSpace(out string) (free map[string]int64, usedKB int64) {
 		for i, f := range columns {
 			if i > 0 && strings.HasSuffix(f, "%") {
 				if n, err := strconv.ParseInt(columns[i-1], 10, 64); err == nil {
+					if i >= 3 {
+						size, err1 := strconv.ParseInt(columns[i-3], 10, 64)
+						inUse, err2 := strconv.ParseInt(columns[i-2], 10, 64)
+						if err1 == nil && err2 == nil {
+							n = max(n, size-inUse)
+						}
+					}
 					free[name] = n
 				}
 				break

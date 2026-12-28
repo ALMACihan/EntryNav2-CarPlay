@@ -702,6 +702,27 @@ printf '%s\n' "$FULL_OUT" | grep -q 'not enough free space'
 [ ! -e "$FULL_ROOT/opt/carplay" ]
 [ ! -e "$FULL_ROOT/var/local/data/CarPlay/.install-backup" ]
 [ ! -e "$FULL_ROOT/etc/systemd/system/entry-carplay.service" ]
+# ext4 keeps blocks for root that df does not count as available. The installer is root (#90).
+mkdir -p "$TMP_BASE/fake_df"
+cat > "$TMP_BASE/fake_df/df" <<'DF'
+#!/bin/sh
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/mmcblk0p3 500000 $FAKE_DF_USED 0 100% /"
+DF
+chmod 755 "$TMP_BASE/fake_df/df"
+if FULL_OUT=$(FAKE_DF_USED=499900 PATH="$TMP_BASE/fake_df:$PATH" sh scripts/deploy/install.sh \
+        --root "$FULL_ROOT" --stage "$STAGE_DIR" --with-systemd 2>&1); then
+    echo "FAIL: install.sh went ahead with 100 KB left for root" >&2
+    exit 1
+fi
+printf '%s\n' "$FULL_OUT" | grep -q ': 100 KB free'
+[ ! -e "$FULL_ROOT/opt/carplay" ]
+FULL_OUT=$(FAKE_DF_USED=400000 PATH="$TMP_BASE/fake_df:$PATH" sh scripts/deploy/install.sh \
+    --root "$FULL_ROOT" --stage "$STAGE_DIR" --with-systemd --dry-run 2>&1) || {
+    echo "FAIL: install.sh did not count the blocks reserved for root" >&2
+    printf '%s\n' "$FULL_OUT" >&2
+    exit 1
+}
 
 # 4e1b. The car reset /var/local, so the install record is gone but our files are still there:
 #     they are replaced, not backed up as originals, and the uninstaller leaves none behind.
