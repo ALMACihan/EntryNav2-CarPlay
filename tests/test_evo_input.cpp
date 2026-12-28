@@ -4564,8 +4564,8 @@ TEST_CASE(touchpadTwoFingersZoom) {
     o = d.feed(zoomed(pinch, start, 100U), 800, 480, 3660U);
     REQUIRE(o.n == 1);
     CHECK(!o.down[0] && !o.two);
-    o = d.feed(zoomed(pinch, move, 100U), 800, 480, 3740U);
-    REQUIRE(o.n == 1 && o.two);
+    o = d.feed(zoomed(pinch, move, 90U), 800, 480, 3740U);
+    REQUIRE(o.n == 2 && o.two);
     CHECK_EQ(240 - 192, o.y[0]);
     d.feed(zoomed(pinch, move, 50U), 800, 480, 3820U);
     o = d.tick(3820U + D::kSmoothMs);
@@ -4602,8 +4602,7 @@ TEST_CASE(touchpadTwoFingersZoom) {
         f.feed(zoomed(spread, move, 204U), 800, 480, again - 600U);
         o = f.feed(zoomed(spread, move, 205U), 800, 480, again);
         o = f.tick(again + D::kSmoothMs);
-        CHECK(o.n == 0 || (o.down[0] && o.y[0] >= 240 - 80));
-        CHECK(f.dragging());
+        CHECK_EQ(0, o.n);  // not yet: which way it goes on is not known
         f.feed(zoomed(spread, move, 246U), 800, 480, again + 80U);  // a fifth farther apart
         o = f.tick(again + 80U + D::kSmoothMs);
         REQUIRE(o.n == 1);
@@ -4620,6 +4619,40 @@ TEST_CASE(touchpadTwoFingersZoom) {
     CHECK_EQ(9U, static_cast<unsigned>(g.scale));
     raw[0] = 3U;
     CHECK(!plat::decodeTouchpad(raw, sizeof(raw), g));
+}
+
+// The car often names a gesture before its direction is known: of the 40 zooms of the F20 in #54, five
+// began as a pinch and went on as a spread, and the map did not move at all.
+TEST_CASE(touchpadZoomWaitsForItsDirection) {
+    typedef plat::TouchpadDrag D;
+    const uint8_t start = plat::kTouchpadStart, move = plat::kTouchpadMove, end = plat::kTouchpadEnd;
+    const uint8_t spread = plat::kTouchpadSpread, pinch = plat::kTouchpadPinch;
+    // 14:33:14, in percent. The one-finger pan ends in between.
+    D d;
+    CHECK_EQ(0, d.feed(zoomed(pinch, start, 100U), 800, 480, 1000U).n);
+    CHECK(!d.dragging());
+    D::Out o = d.feed(zoomed(spread, move, 113U), 800, 480, 1080U);
+    REQUIRE(o.n == 2 && o.two);
+    CHECK(o.down[0] && o.down[1]);
+    CHECK_EQ(240 - 75, o.y[0]);  // close together: there is room to spread
+    CHECK_EQ(0, d.feed(pad(end, -64, -76, 1U), 800, 480, 1160U).n);
+    d.feed(zoomed(spread, move, 254U), 800, 480, 1240U);
+    o = d.tick(1240U + D::kSmoothMs);
+    REQUIRE(o.n == 1 && o.two);
+    CHECK_EQ(240 - 190, o.y[0]);
+    // 14:33:16: the other way round.
+    D e;
+    CHECK_EQ(0, e.feed(zoomed(spread, move, 106U), 800, 480, 1000U).n);
+    CHECK_EQ(0, e.feed(zoomed(pinch, move, 97U), 800, 480, 1080U).n);
+    o = e.feed(zoomed(pinch, move, 88U), 800, 480, 1160U);
+    REQUIRE(o.n == 2 && o.two);
+    CHECK_EQ(240 - 192, o.y[0]);  // far apart: there is room to pinch
+    // Two fingers that only rest are never put down: Maps would take that for its two-finger tap.
+    D f;
+    CHECK_EQ(0, f.feed(zoomed(pinch, start, 100U), 800, 480, 1000U).n);
+    CHECK_EQ(0, f.feed(zoomed(pinch, move, 98U), 800, 480, 1080U).n);
+    CHECK_EQ(0, f.feed(zoomed(pinch, end, 98U), 800, 480, 1160U).n);
+    CHECK(!f.dragging());
 }
 
 // Without "Keep logs" not one message more or different goes out, whatever the controller reports.

@@ -82,6 +82,7 @@ public:
     static const int kSwipeUnits = 400;       // and goes at least so far
     static const uint32_t kSwipeOutMs = 64U;  // its last way, a twelfth of the picture
     static const uint32_t kLostMs = 400U;     // no report for so long: the finger is gone
+    static const int kZoomClear = 10;         // percent: from here on a spread or a pinch is one
     // Two fingers that rest report nothing, for 3 s in #54, and their end comes after it.
     static const uint32_t kZoomLostMs = 5000U;
 
@@ -107,7 +108,7 @@ public:
 
     TouchpadDrag()
         : dragging_(false), zooming_(false), ending_(false), blocked_(false), cut_(false), knob_used_(false),
-          half_(0), zoom_base_(0), knob_ms_(0U), last_ms_(0U), start_ms_(0U), from_ms_(0U),
+          half_(0), zoom_base_(0), zoom_from_(0), knob_ms_(0U), last_ms_(0U), start_ms_(0U), from_ms_(0U),
           way_ms_(0U), x_(0), y_(0), from_x_(0), from_y_(0), from_half_(0), to_x_(0), to_y_(0),
           to_half_(0), least_dx_(0), most_dx_(0) {}
 
@@ -293,6 +294,7 @@ private:
         const bool knob = knob_used_ && static_cast<uint32_t>(now_ms - knob_ms_) < kKnobMs;
         cut_ = g.state == kTouchpadMove && (cut_ || knob);
         if (dragging_ || !moves || knob || width <= 0 || height <= 0) {
+            zoom_from_ = 0;
             blocked_ = true;  // one finger left over is no drag
             return dragging() ? lift() : Out();
         }
@@ -302,15 +304,25 @@ private:
         const int most = height * 2 / 5;
         Out out;
         if (!zooming_) {
+            const int scale = g.scale;
+            if (cut_ && scale > 0) {
+                zoom_from_ = scale;  // the rest of a zoom: from here on
+            } else if (g.state == kTouchpadStart || zoom_from_ == 0) {
+                zoom_from_ = 100;
+            }
+            cut_ = false;
+            // The car calls some spreads a pinch at first (#54). The fingers are put down once the way
+            // is clear: close together to spread, far apart to pinch, so that there is room to move.
+            const bool apart = scale * 100 >= zoom_from_ * (100 + kZoomClear);
+            if (!apart && scale * 100 > zoom_from_ * (100 - kZoomClear)) {
+                return out;
+            }
             zooming_ = true;
             x_ = width * 13 / 20;
             y_ = height / 2;
-            zoom_base_ = g.gesture == kTouchpadSpread ? most * 100 / 255 : most;
-            half_ = zoom_base_;
-            if (cut_ && g.scale > 0U) {
-                zoom_base_ = zoom_base_ * 100 / g.scale;  // the rest of a zoom: from here on
-            }
-            cut_ = false;
+            half_ = apart ? most * 100 / 255 : most;
+            zoom_base_ = half_ * 100 / zoom_from_;
+            zoom_from_ = 0;
             to_x_ = x_;
             to_y_ = y_;
             out.add(true, x_, y_ - half_, y_ + half_);
@@ -341,6 +353,7 @@ private:
     bool knob_used_;
     int half_;       // of the way between the two fingers
     int zoom_base_;  // that at 100 percent
+    int zoom_from_;  // percent when the zoom began, while its way is not clear; 0: none
     uint32_t knob_ms_;
     uint32_t last_ms_;
     uint32_t start_ms_;
