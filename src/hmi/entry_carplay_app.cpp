@@ -226,7 +226,7 @@ char g_ignition_text[2][160] = {"", ""};
 unsigned g_ignition_lines = 0U;
 int g_last_drive_mode[2] = {-1000, -1000};
 long g_drive_mode_sub_at = -1;
-int g_reset_drive_mode = -1;  // a change taken for the car's own, until the popup proves otherwise
+int g_reset_drive_mode = -1;  // a change that may come without a popup, until the popup is there
 long g_reset_drive_mode_at = 0;
 
 AppRunnable g_status_runnable;
@@ -3318,6 +3318,14 @@ bool onDriveModeProp(int prop, const BmwBasicStringU16& value) {
     appLog("drive mode popup: setting=%d forced=%d", popup.setting, popup.forced);
     if (!driveModePopupExpected(popup.setting, popup.forced)) {
         appLog("drive mode change: iDrive driving mode popup is off; CarPlay stays on screen");
+        return true;
+    }
+    if (popup.setting < 0 && popup.forced != 1 && g_last_screen != kDriveModeScreen) {
+        // iDrive's setting cannot be read every time. With its popup off, room for it is a black
+        // screen (#92).
+        appLog("drive mode change: popup setting unknown; CarPlay stays on screen until it opens");
+        g_reset_drive_mode = v;
+        g_reset_drive_mode_at = monoSeconds();
         return true;
     }
     if (driveModeResetByCar(g_last_gear, v, g_last_screen)) {

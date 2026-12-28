@@ -5867,12 +5867,20 @@ TEST_CASE(driveModePopupReadNeverAsksIdriveForTheDevice) {
     // What a crash is read by: the change is logged before the read, its result after.
     const size_t change_at = log.find("drive mode 3 -> 4");
     const size_t read_at = log.find("drive mode popup: setting=-1 forced=-1");
-    const size_t room_at = log.find("drive mode 4: CarPlay makes room for iDrive's popup");
     REQUIRE(change_at != std::string::npos);
     REQUIRE(read_at != std::string::npos);
-    REQUIRE(room_at != std::string::npos);
     CHECK(change_at < read_at);
-    CHECK(read_at < room_at);
+    // Not known whether a popup comes (#92): CarPlay makes room only once it is there.
+    const char* const room = "CarPlay makes room for iDrive's popup";
+    CHECK_EQ(static_cast<size_t>(0U), countText(log, room));
+    sendCds(mock_env, 2, "{\"visibleContext\":1695}");
+    CHECK_EQ(static_cast<size_t>(1U), countText(readAppLogText(dir), room));
+    // The popup is still open for the next press of the switch, and gone later.
+    sendCds(mock_env, 6, "{\"mode\":5}");
+    CHECK_EQ(static_cast<size_t>(2U), countText(readAppLogText(dir), room));
+    sendCds(mock_env, 2, "{\"visibleContext\":50002}");
+    sendCds(mock_env, 6, "{\"mode\":4}");
+    CHECK_EQ(static_cast<size_t>(2U), countText(readAppLogText(dir), room));
 
     // 2. iDrive made the device itself: the setting is read from it.
     venv.fes_tls_entry.inst = &venv.fes_dev_obj;
@@ -5889,7 +5897,7 @@ TEST_CASE(driveModePopupReadNeverAsksIdriveForTheDevice) {
     venv.fes_dev_vtbl[23] = NULL;
     sendCds(mock_env, 6, "{\"mode\":5}");
     CHECK_EQ(2, venv.fes_avail_calls);
-    CHECK_EQ(static_cast<size_t>(2U),
+    CHECK_EQ(static_cast<size_t>(4U),
              countText(readAppLogText(dir), "drive mode popup: setting=-1 forced=-1"));
     CHECK_EQ(0, venv.fes_req_calls);
 
