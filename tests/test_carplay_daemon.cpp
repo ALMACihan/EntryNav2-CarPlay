@@ -6158,6 +6158,26 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         const std::string log = readAppLogText(dir);
         CHECK_EQ(static_cast<size_t>(1U), countText(log, "voice_key: pre-2019 firmware (20181115)"));
         info->destroy(app);
+
+        // #32: the driver may try it there, with a file.
+        REQUIRE(plat::writeFileAtomic(dir + "/voice_key_2018", NULL, 0U));
+        mock_env.posted_runnables.clear();
+        app = info->create(&dummy, "EntryCarPlay", &dummy, &dummy);
+        REQUIRE(app != NULL);
+        vtbl = *reinterpret_cast<void***>(app);
+        memcpy(&on_init_hook, &vtbl[22], sizeof(on_init_hook));
+        venv.on_hmi_thread = true;
+        REQUIRE(on_init_hook(app));
+        venv.on_hmi_thread = false;
+        CHECK_EQ(1, venv.get_proc_unit_calls);
+        CHECK(readAppLogText(dir).find("voice_key: ready") != std::string::npos);
+        writeDaemonState(state_file, "connected", 1);
+        REQUIRE(mock_env.posted_runnables.size() >= 2U);
+        invokeRunnableObj(mock_env.posted_runnables[1]);
+        venv.a4a_tls_entry.inst = venv.a4a_target_obj;
+        voiceKeyPress(venv);
+        checkVoiceCalls(venv, false);
+        info->destroy(app);
         removeTempDir(dir);
     }
 

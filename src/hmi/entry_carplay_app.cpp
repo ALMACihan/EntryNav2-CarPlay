@@ -2693,7 +2693,10 @@ void initVoiceListenerApi() {
         return;
     }
     if (!isFirmwareAfter2018()) {
-        return;
+        if (!pathExists(dataPath(contract::kOldVoiceKeyName))) {
+            return;
+        }
+        appLog("voice_key: tried on this firmware as well (%s)", contract::kOldVoiceKeyName);
     }
     void* s_pu = voiceResolveSym("_Z14getHmiProcUnitv");
     void* s_eg = voiceResolveSym("_ZN22CHmiMFLControllerEvent10EVENTGROUPE");
