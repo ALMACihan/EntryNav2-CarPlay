@@ -4,11 +4,11 @@
 
 **[▶ Watch the installation video](https://youtu.be/QbVBfGoI7BE)**
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.3/EntryNav2-CarPlay-Installer-0.1.0-beta.3-windows-amd64.exe)
-[![Download for macOS](https://img.shields.io/badge/Download-macOS-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.3/EntryNav2-CarPlay-Installer-0.1.0-beta.3-macos-universal.dmg)
-[![Download for Linux](https://img.shields.io/badge/Download-Linux-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v0.1.0-beta.3/EntryNav2-CarPlay-Installer-0.1.0-beta.3-linux-amd64.AppImage)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.0/EntryNav2-CarPlay-Installer-1.0.0-windows-amd64.exe)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.0/EntryNav2-CarPlay-Installer-1.0.0-macos-universal.dmg)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.0/EntryNav2-CarPlay-Installer-1.0.0-linux-amd64.AppImage)
 
-<sub>Desktop app that installs CarPlay over an ENET cable. Needs open SSH access. Beta, tested in one car so far: [read this first](#desktop-app-beta).</sub>
+<sub>Desktop app that installs CarPlay over an ENET cable. Needs open SSH access. [Read this first](#desktop-app): most of it has not been tested in a car yet.</sub>
 
 # Apple CarPlay for BMW and MINI (EntryNav2 / EntryEvo)
 
@@ -126,11 +126,13 @@ Park the car and leave the ignition on until the head unit has restarted.
 
 The [installation video](https://youtu.be/QbVBfGoI7BE) (6 minutes, English with Turkish subtitles) shows the desktop app and the SSH steps.
 
-### Desktop app (beta)
+<a id="desktop-app-beta"></a>
+
+### Desktop app
 
 An app for Windows, macOS and Linux that installs, updates and removes CarPlay over the ENET cable, without a terminal. It needs root SSH access that already works.
 
-**[Download Desktop installer 0.1.0-beta.3](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/installer-v0.1.0-beta.3)** · [Guide](docs/DESKTOP_INSTALLER.md)
+**[Download Desktop installer 1.0.0](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/installer-v1.0.0)** · [Guide](docs/DESKTOP_INSTALLER.md)
 
 A first install with the macOS app worked in our F20. Updating and removing with the app, and the Windows and Linux versions, have not been tested in a car yet. The SSH steps below are still the proven way.
 
