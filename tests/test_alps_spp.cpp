@@ -304,6 +304,8 @@ public:
         layout.app_got = 0x1000U;
         layout.info_got = 0x1004U;
         layout.connections_got = 0x1008U;
+        layout.calls = 0x25800U;
+        layout.calls_got = 0x100cU;
         mem_.assign(0x26000U, 0U);
         writeRelocations(true);
     }
@@ -324,6 +326,15 @@ public:
         writeMemU32(layout.app_got, bias + layout.app);
         writeMemU32(layout.info_got, bias + layout.info);
         writeMemU32(layout.connections_got, bias + layout.connections);
+        writeMemU32(layout.calls_got, bias + layout.calls);
+    }
+
+    // One phone's entry in the calls table; flags as read from a car: 0x205 connected, 0x83 not.
+    void setCallsPhone(unsigned index, const uint8_t address[6], uint16_t flags) {
+        uint8_t* e = &mem_[layout.calls + index * 192U];
+        e[0x9c] = static_cast<uint8_t>(flags & 0xffU);
+        e[0x9d] = static_cast<uint8_t>(flags >> 8);
+        memcpy(e + 0xb0, address, 6U);
     }
 
     void writeMemU32(uint32_t rel_offset, uint32_t v) {
@@ -478,6 +489,12 @@ public:
           set_interface_calls(0),
           read_config_calls(0),
           disconnect_req_calls(0),
+          connect_req_calls(0),
+          apps_disconnect_calls(0),
+          dropped_slots(0U),
+          apps_drop(true),
+          call_failure(0U),
+          phone_generation(0U),
           listener_(NULL),
           running_(false),
           link_up_(false),
@@ -501,6 +518,34 @@ public:
     int set_interface_calls;
     int read_config_calls;
     int disconnect_req_calls;
+    int connect_req_calls;
+    int apps_disconnect_calls;
+    unsigned dropped_slots;  // bit n: slot n was asked to go down
+    bool apps_drop;         // whether the slot really goes down when asked
+    uint8_t call_failure;   // answer to every call; 0 = none
+    uint32_t phone_generation;
+
+    virtual bool requestAppsDisconnect(uint8_t instance) {
+        ++apps_disconnect_calls;
+        dropped_slots |= 1U << instance;
+        if (apps_drop && mem_ != NULL) {
+            mem_->setSlotDisconnectedGeneric(instance);
+        }
+        return true;
+    }
+    virtual uint8_t takeCallFailure() { return call_failure; }
+
+    virtual bool requestSppConnect() {
+        ++connect_req_calls;
+        return true;
+    }
+    virtual uint32_t phoneGeneration() { return phone_generation; }
+    virtual bool adoptPhone(const uint8_t address[6]) {
+        adopted.assign(address, address + 6);
+        phone_generation = 1U;
+        return true;
+    }
+    std::vector<uint8_t> adopted;
     std::vector<std::vector<uint8_t> > registered_payloads;
     std::vector<uint8_t> set_interface_values;
     std::vector<uint8_t> tx_bytes;
@@ -1286,6 +1331,7 @@ TEST_CASE(elfSymbolsAndGotParsing) {
     CHECK_EQ(static_cast<uint32_t>(0x1000U), layout.app_got);
     CHECK_EQ(static_cast<uint32_t>(0x1004U), layout.info_got);
     CHECK_EQ(static_cast<uint32_t>(0x1008U), layout.connections_got);
+    CHECK_EQ(0U, layout.calls);  // optional table, not in this library
 
     // Imported SHN_UNDEF symbols must not resolve as defined.
     ElfSymbolInfo sym;
@@ -1608,6 +1654,364 @@ TEST_CASE(alpsManagerBorrowSlot5VerifyAndRestore) {
     CHECK_EQ(static_cast<uint8_t>(0U), fake_link.slotConfig0x6203(kAlpsSpareSlot));
 }
 
+TEST_CASE(alpsManagerCallsThePhoneOnlyWhenAsked) {
+    for (int on = 0; on < 2; ++on) {
+        Reactor reactor(&fakeClockNs);
+        REQUIRE(reactor.init());
+        FakeSppMemoryBackend mem;
+        mem.setSlotDisconnectedGeneric(kAlpsBmwAppsSlot);
+        mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+        mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+        FakeAlpsSppLink fake_link(&mem);
+        AlpsSppManagerConfig cfg;
+        cfg.double_read_delay_ms = 0U;
+        cfg.restore_poll_interval_ms = 0U;
+        cfg.dial_phone = (on == 1);
+        RecordingManagerListener listener;
+        AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+        std::string err;
+        REQUIRE(mgr.start(&err));
+
+        struct Tick {
+            static void run(Reactor& r, int seconds) {
+                for (int i = 0; i < seconds; ++i) {
+                    g_fake_clock_ns += 1000LL * 1000000LL;
+                    r.runOnce(0);
+                }
+            }
+        };
+        Tick::run(reactor, 10);
+        CHECK_EQ(0, fake_link.connect_req_calls);  // no phone known
+        fake_link.phone_generation = 1U;
+        Tick::run(reactor, 4);
+        CHECK_EQ(0, fake_link.connect_req_calls);  // first delay
+        Tick::run(reactor, 4);
+        CHECK_EQ(on, fake_link.connect_req_calls);
+        Tick::run(reactor, 400);
+        CHECK_EQ(on * 5, fake_link.connect_req_calls);  // bounded
+        fake_link.phone_generation = 2U;                // the phone came back
+        Tick::run(reactor, 8);
+        CHECK_EQ(on * 6, fake_link.connect_req_calls);
+        BtAddr peer;
+        REQUIRE(BtAddr::parse("AA:BB:CC:DD:EE:FF", peer));
+        fake_link.simulateConnect(peer);
+        Tick::run(reactor, 60);
+        CHECK_EQ(on * 6, fake_link.connect_req_calls);  // never while the link is up
+        mgr.stop(&err);
+    }
+}
+
+TEST_CASE(alpsManagerCallsAPhoneThatWasConnectedBeforeTheStart) {
+    const uint8_t kPhone[6] = {0x06U, 0x05U, 0x04U, 0x03U, 0x02U, 0x01U};
+    const uint8_t kOld[6] = {0x16U, 0x15U, 0x14U, 0x13U, 0x12U, 0x11U};
+    const uint8_t kNone[6] = {0U, 0U, 0U, 0U, 0U, 0U};
+    // 0: connected; 1: only an address left over from before; 2: second entry; 3: bit without an
+    // address; 4: no such table in this library; 5: table moved; 6: calling is off;
+    // 7: the car reported the phone first
+    for (int mode = 0; mode < 8; ++mode) {
+        Reactor reactor(&fakeClockNs);
+        REQUIRE(reactor.init());
+        FakeSppMemoryBackend mem;
+        mem.setSlotDisconnectedGeneric(kAlpsBmwAppsSlot);
+        mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+        mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+        mem.setCallsPhone(0U, mode == 3 ? kNone : (mode == 2 ? kOld : kPhone),
+                          (mode == 1 || mode == 2) ? 0x83U : 0x205U);
+        if (mode == 2) {
+            mem.setCallsPhone(1U, kPhone, 0x205U);
+        }
+        if (mode == 4) {
+            mem.layout.calls = 0U;
+            mem.layout.calls_got = 0U;
+        }
+        if (mode == 5) {
+            mem.writeMemU32(mem.layout.calls_got, 0x1234U);
+        }
+        FakeAlpsSppLink fake_link(&mem);
+        AlpsSppManagerConfig cfg;
+        cfg.double_read_delay_ms = 0U;
+        cfg.restore_poll_interval_ms = 0U;
+        cfg.dial_phone = (mode != 6);
+        RecordingManagerListener listener;
+        AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+        std::string err;
+        REQUIRE(mgr.start(&err));
+        if (mode == 7) {
+            fake_link.phone_generation = 9U;
+        }
+        const bool found = mode == 0 || mode == 2;
+        for (int i = 0; i < 2; ++i) {
+            g_fake_clock_ns += 1000LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        CHECK_EQ(0, fake_link.connect_req_calls);  // not in the very first moment
+        for (int i = 0; i < 3; ++i) {
+            g_fake_clock_ns += 1000LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        CHECK_EQ(found ? 1 : 0, fake_link.connect_req_calls);
+        CHECK_EQ(found ? static_cast<size_t>(6U) : static_cast<size_t>(0U), fake_link.adopted.size());
+        if (found) {
+            CHECK_BYTES_EQ(std::vector<uint8_t>(kPhone, kPhone + 6), fake_link.adopted);
+            // It leaves: an address that stays in the table must not bring it back.
+            fake_link.adopted.clear();
+            fake_link.phone_generation = 0U;
+            for (int i = 0; i < 60; ++i) {
+                g_fake_clock_ns += 1000LL * 1000000LL;
+                reactor.runOnce(0);
+            }
+            CHECK(fake_link.adopted.empty());
+            CHECK_EQ(1, fake_link.connect_req_calls);
+        }
+        mgr.stop(&err);
+    }
+}
+
+TEST_CASE(alpsManagerDropsBmwAppsOnlyForTheCall) {
+    struct Tick {
+        static void run(Reactor& r, int ms) {
+            for (int i = 0; i < ms; i += 100) {
+                g_fake_clock_ns += 100LL * 1000000LL;
+                r.runOnce(0);
+            }
+        }
+    };
+    // 0: takeover off; 1: call answered; 2: every call fails; 3: slot 0 does not go down
+    for (int mode = 0; mode < 4; ++mode) {
+        Reactor reactor(&fakeClockNs);
+        REQUIRE(reactor.init());
+        FakeSppMemoryBackend mem;
+        mem.setSlotUniform(kAlpsBmwAppsSlot, 2U, 1U, true, carplay::platform::genericSppUuidPair());
+        mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+        mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+        FakeAlpsSppLink fake_link(&mem);
+        fake_link.call_failure = (mode == 2) ? 4U : 0U;
+        fake_link.apps_drop = (mode != 3);
+        AlpsSppManagerConfig cfg;
+        cfg.double_read_delay_ms = 0U;
+        cfg.restore_poll_interval_ms = 0U;
+        cfg.dial_phone = true;
+        cfg.dial_takeover = (mode != 0);
+        cfg.dial_max_attempts = 1U;
+        RecordingManagerListener listener;
+        AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+        std::string err;
+        REQUIRE(mgr.start(&err));
+        Tick::run(reactor, 30000);
+        CHECK_EQ(0, fake_link.apps_disconnect_calls);  // no phone: BMW Apps is left alone
+        CHECK_EQ(0, fake_link.connect_req_calls);
+
+        fake_link.phone_generation = 1U;
+        Tick::run(reactor, 14000);
+        CHECK_EQ(0, fake_link.apps_disconnect_calls);
+        Tick::run(reactor, 4000);
+        CHECK_EQ(mode == 0 ? 0 : 1, fake_link.apps_disconnect_calls);
+        if (mode == 1) {
+            CHECK_EQ(1, fake_link.connect_req_calls);
+            BtAddr peer;
+            REQUIRE(BtAddr::parse("AA:BB:CC:DD:EE:FF", peer));
+            fake_link.simulateConnect(peer);
+        }
+        Tick::run(reactor, 60000);
+        CHECK_EQ(mode == 0 ? 0 : 1, fake_link.apps_disconnect_calls);  // never again by itself
+        const int calls[] = {1, 1, 4, 0};
+        CHECK_EQ(calls[mode], fake_link.connect_req_calls);
+        mgr.stop(&err);
+        Tick::run(reactor, 5000);
+        CHECK_EQ(calls[mode], fake_link.connect_req_calls);
+    }
+}
+
+TEST_CASE(alpsManagerDropsBmwSlot1Too) {
+    // Seen in a car: slot 0 idle, slot 1 connected, every call refused. 1: slot 1 up; 2: both up
+    for (int mode = 1; mode <= 2; ++mode) {
+        Reactor reactor(&fakeClockNs);
+        REQUIRE(reactor.init());
+        FakeSppMemoryBackend mem;
+        mem.setSlotDisconnectedGeneric(kAlpsBmwAppsSlot);
+        mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+        mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+        FakeAlpsSppLink fake_link(&mem);
+        AlpsSppManagerConfig cfg;
+        cfg.double_read_delay_ms = 0U;
+        cfg.restore_poll_interval_ms = 0U;
+        cfg.dial_phone = true;
+        cfg.dial_takeover = true;
+        cfg.dial_max_attempts = 1U;
+        RecordingManagerListener listener;
+        AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+        std::string err;
+        REQUIRE(mgr.start(&err));
+        const std::vector<uint8_t>& generic = carplay::platform::genericSppUuidPair();
+        mem.setSlotUniform(kAlpsNativeCarPlaySlot, 2U, 1U, true, generic);
+        if (mode == 2) {
+            mem.setSlotUniform(kAlpsBmwAppsSlot, 2U, 1U, true, generic);
+        }
+        fake_link.phone_generation = 1U;
+        for (int i = 0; i < 180; ++i) {
+            g_fake_clock_ns += 100LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        CHECK_EQ(mode, fake_link.apps_disconnect_calls);
+        CHECK_EQ(mode == 1 ? 2U : 3U, fake_link.dropped_slots);
+        CHECK_EQ(1, fake_link.connect_req_calls);
+        mgr.stop(&err);
+    }
+}
+
+TEST_CASE(alpsManagerLeavesABrokenLinkAloneWithoutDial) {
+    Reactor reactor(&fakeClockNs);
+    REQUIRE(reactor.init());
+    FakeSppMemoryBackend mem;
+    mem.setSlotDisconnectedGeneric(kAlpsBmwAppsSlot);
+    mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+    mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+    FakeAlpsSppLink fake_link(&mem);
+    AlpsSppManagerConfig cfg;
+    cfg.double_read_delay_ms = 0U;
+    cfg.restore_poll_interval_ms = 0U;
+    CHECK(!cfg.dial_phone);
+    RecordingManagerListener listener;
+    AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+    std::string err;
+    REQUIRE(mgr.start(&err));
+    BtAddr peer;
+    REQUIRE(BtAddr::parse("AA:BB:CC:DD:EE:FF", peer));
+    fake_link.simulateConnect(peer);
+    fake_link.simulateRemoteDisconnect("DataCfm error");
+    CHECK_EQ(0, fake_link.disconnect_req_calls);
+}
+
+TEST_CASE(alpsManagerAfterALinkEnds) {
+    // 0: a send error closes the link in the car too and calls go on; 1: the phone ended it, calls
+    // go on; 2: CarPlay moved to Wi-Fi: no call until that session ends, then a new set of calls
+    for (int mode = 0; mode < 3; ++mode) {
+        Reactor reactor(&fakeClockNs);
+        REQUIRE(reactor.init());
+        FakeSppMemoryBackend mem;
+        mem.setSlotDisconnectedGeneric(kAlpsBmwAppsSlot);
+        mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+        mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+        FakeAlpsSppLink fake_link(&mem);
+        AlpsSppManagerConfig cfg;
+        cfg.double_read_delay_ms = 0U;
+        cfg.restore_poll_interval_ms = 0U;
+        cfg.dial_phone = true;
+        RecordingManagerListener listener;
+        AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+        std::string err;
+        REQUIRE(mgr.start(&err));
+        fake_link.phone_generation = 1U;
+        for (int i = 0; i < 8; ++i) {
+            g_fake_clock_ns += 1000LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        CHECK_EQ(1, fake_link.connect_req_calls);
+        BtAddr peer;
+        REQUIRE(BtAddr::parse("AA:BB:CC:DD:EE:FF", peer));
+        fake_link.simulateConnect(peer);
+        if (mode == 2) {
+            mgr.setCallsPaused(true);
+        }
+        fake_link.simulateRemoteDisconnect(mode == 0 ? "DataCfm error" : "peer disconnected (reason=2)");
+        CHECK_EQ(mode == 0 ? 1 : 0, fake_link.disconnect_req_calls);
+        for (int i = 0; i < 25; ++i) {
+            g_fake_clock_ns += 1000LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        CHECK_EQ(mode == 2 ? 1 : 2, fake_link.connect_req_calls);
+        if (mode == 2) {
+            fake_link.phone_generation = 2U;  // the phone's calls link came back during the session
+            for (int i = 0; i < 200; ++i) {
+                g_fake_clock_ns += 1000LL * 1000000LL;
+                reactor.runOnce(0);
+            }
+            CHECK_EQ(1, fake_link.connect_req_calls);
+            fake_link.phone_generation = 1U;
+            mgr.setCallsPaused(false, true);
+            for (int i = 0; i < 7; ++i) {
+                g_fake_clock_ns += 1000LL * 1000000LL;
+                reactor.runOnce(0);
+                if (i < 4) CHECK_EQ(1, fake_link.connect_req_calls);  // the old link may be closing
+            }
+            CHECK_EQ(2, fake_link.connect_req_calls);
+            for (int i = 0; i < 400; ++i) {
+                g_fake_clock_ns += 1000LL * 1000000LL;
+                reactor.runOnce(0);
+            }
+            CHECK_EQ(6, fake_link.connect_req_calls);  // five new calls, no more
+            // Bluetooth lost in a session: no call until the phone has gone and come back.
+            mgr.setCallsPaused(true);
+            mgr.setCallsPaused(false, true);
+            mgr.callWhenPhoneReturns();
+            for (int step = 0; step < 3; ++step) {
+                fake_link.phone_generation = step == 0 ? 1U : (step == 1 ? 0U : 2U);
+                for (int i = 0; i < 100; ++i) {
+                    g_fake_clock_ns += 1000LL * 1000000LL;
+                    reactor.runOnce(0);
+                }
+                CHECK_EQ(step == 2, fake_link.connect_req_calls > 6);
+            }
+        }
+        mgr.stop(&err);
+    }
+}
+
+TEST_CASE(alpsManagerKeepsAskingWhileTheCarIsBusy) {
+    // Replay of 2026-12-27 15:22: Wi-Fi went first, our slot still held the old link, then the car
+    // answered "busy" for a long time. 0: free after 100 s; 1: never free
+    for (int mode = 0; mode < 2; ++mode) {
+        Reactor reactor(&fakeClockNs);
+        REQUIRE(reactor.init());
+        FakeSppMemoryBackend mem;
+        mem.setSlotDisconnectedGeneric(kAlpsBmwAppsSlot);
+        mem.setSlotDisconnectedGeneric(kAlpsNativeCarPlaySlot);
+        mem.setSlotDisconnectedGeneric(kAlpsSpareSlot);
+        FakeAlpsSppLink fake_link(&mem);
+        AlpsSppManagerConfig cfg;
+        cfg.double_read_delay_ms = 0U;
+        cfg.restore_poll_interval_ms = 0U;
+        cfg.dial_phone = true;
+        cfg.dial_takeover = true;
+        RecordingManagerListener listener;
+        AlpsSppManager mgr(reactor, listener, cfg, &mem, &fake_link);
+        std::string err;
+        REQUIRE(mgr.start(&err));
+        fake_link.phone_generation = 1U;
+        const std::vector<uint8_t>& ours = cfg.slot_policy.target_uuid_pair;
+        mem.setSlotUniform(kAlpsSpareSlot, 2U, 1U, true, ours);
+        for (int i = 0; i < 600; ++i) {
+            g_fake_clock_ns += 100LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        CHECK_EQ(0, fake_link.connect_req_calls);  // the old link is still there
+        mem.setSlotUniform(kAlpsSpareSlot, 1U, 0U, false, ours);
+        fake_link.call_failure = 5U;
+        for (int i = 0; i < 1000; ++i) {
+            g_fake_clock_ns += 100LL * 1000000LL;
+            reactor.runOnce(0);
+        }
+        const int asked = fake_link.connect_req_calls;
+        CHECK(asked >= 14 && asked <= 20);  // about every 5 to 6 s, far more than five attempts
+        CHECK_EQ(0, fake_link.disconnect_req_calls);
+        if (mode == 0) {
+            fake_link.call_failure = 0U;
+            for (int i = 0; i < 70; ++i) {
+                g_fake_clock_ns += 100LL * 1000000LL;
+                reactor.runOnce(0);
+            }
+            CHECK_EQ(asked + 1, fake_link.connect_req_calls);
+        } else {
+            for (int i = 0; i < 20000; ++i) {
+                g_fake_clock_ns += 100LL * 1000000LL;
+                reactor.runOnce(0);
+            }
+            CHECK_EQ(120 + 5 * 4, fake_link.connect_req_calls);  // then it gives up as before
+        }
+        mgr.stop(&err);
+    }
+}
+
 TEST_CASE(alpsManagerMismatchAndRestoreRefusals) {
     Reactor reactor;
     REQUIRE(reactor.init());
@@ -1725,6 +2129,106 @@ TEST_CASE(dbusAlpsSppLinkWithFakeDbusTable) {
         REQUIRE(FakeDbusWorld::instance().sent_uuid_reqs.size() == 1U);
         CHECK_BYTES_EQ(carplay::platform::carPlayIap2UuidPair(),
                        FakeDbusWorld::instance().sent_uuid_reqs[0]);
+    }
+
+    // A phone connected for calls (function 2) becomes the one to call for CarPlay.
+    CHECK_EQ(0U, link.phoneGeneration());
+    CHECK(!link.requestSppConnect());
+    const uint8_t phone_bd[6] = {0x06U, 0x05U, 0x04U, 0x03U, 0x02U, 0x01U};
+    FakeDbusMsg* calls_sig = makeFakeSignal(kAlpsDbusDmInterface, "BtApplDeviceConnectInd", "yayty");
+    {
+        FakeDbusArg a0; a0.type = 'y'; a0.u8 = 0U;
+        FakeDbusArg a1; a1.type = 'a'; a1.bytes.assign(phone_bd, phone_bd + 6);
+        FakeDbusArg a2; a2.type = 't'; a2.u64 = 2ULL;
+        FakeDbusArg a3; a3.type = 'y'; a3.u8 = 0U;
+        calls_sig->args.push_back(a0);
+        calls_sig->args.push_back(a1);
+        calls_sig->args.push_back(a2);
+        calls_sig->args.push_back(a3);
+    }
+    FakeDbusWorld::instance().pushSignal(calls_sig);
+    for (int i = 0; i < 40 && link.phoneGeneration() == 0U; ++i) {
+        reactor.runOnce(20);
+    }
+    CHECK_EQ(1U, link.phoneGeneration());
+    CHECK(!link.isLinkUp());
+    REQUIRE(link.requestSppConnect());
+    {
+        LockGuard g(FakeDbusWorld::instance().mu);
+        REQUIRE(!FakeDbusWorld::instance().sent_link_reqs.empty());
+        const FakeDbusMsg& req = FakeDbusWorld::instance().sent_link_reqs.back();
+        CHECK_EQ(std::string("BtApplDeviceConnectReq"), req.member);
+        REQUIRE(req.args.size() == 3U);
+        CHECK_BYTES_EQ(std::vector<uint8_t>(phone_bd, phone_bd + 6), req.args[0].bytes);
+        CHECK(req.args[1].u64 == 1ULL);
+        CHECK_EQ(static_cast<uint8_t>(kAlpsSpareSlot), req.args[2].u8);
+    }
+    // A phone the car reported itself is never replaced by one read from memory.
+    const uint8_t other_bd[6] = {0x16U, 0x15U, 0x14U, 0x13U, 0x12U, 0x11U};
+    CHECK(!link.adoptPhone(other_bd));
+    CHECK_EQ(1U, link.phoneGeneration());
+    // Music (function 4) up and down again: the phone is still there. Both down: it is gone.
+    const uint64_t steps[][3] = {{1U, 4U, 1U}, {0U, 2U, 1U}, {0U, 4U, 0U}, {1U, 4U, 2U}};
+    for (size_t s = 0; s < 4U; ++s) {
+        FakeDbusMsg* sig = makeFakeSignal(kAlpsDbusDmInterface,
+                                          steps[s][0] ? "BtApplDeviceConnectInd"
+                                                      : "BtApplDeviceDisconnectInd",
+                                          steps[s][0] ? "yayty" : "yayyty");
+        FakeDbusArg a0; a0.type = 'y'; a0.u8 = 0U;
+        FakeDbusArg a1; a1.type = 'a'; a1.bytes.assign(phone_bd, phone_bd + 6);
+        FakeDbusArg a2; a2.type = 't'; a2.u64 = steps[s][1];
+        FakeDbusArg a3; a3.type = 'y'; a3.u8 = 0U;
+        sig->args.push_back(a0);
+        sig->args.push_back(a1);
+        if (!steps[s][0]) {
+            sig->args.push_back(a3);  // reason
+        }
+        sig->args.push_back(a2);
+        sig->args.push_back(a3);
+        FakeDbusWorld::instance().pushSignal(sig);
+        for (int i = 0; i < 10; ++i) {
+            reactor.runOnce(20);
+        }
+        CHECK_EQ(static_cast<uint32_t>(steps[s][2]), link.phoneGeneration());
+    }
+    // Adopted while none is known: gone again with its calls link.
+    for (int up = 0; up < 2; ++up) {
+        if (up == 1) {
+            CHECK(link.adoptPhone(phone_bd));
+            CHECK(link.phoneGeneration() != 0U);
+        }
+        FakeDbusMsg* sig = makeFakeSignal(kAlpsDbusDmInterface, "BtApplDeviceDisconnectInd", "yayyty");
+        FakeDbusArg a0; a0.type = 'y'; a0.u8 = 0U;
+        FakeDbusArg a1; a1.type = 'a'; a1.bytes.assign(phone_bd, phone_bd + 6);
+        FakeDbusArg a2; a2.type = 't'; a2.u64 = up == 0 ? 4ULL : 2ULL;
+        sig->args.push_back(a0);
+        sig->args.push_back(a1);
+        sig->args.push_back(a0);
+        sig->args.push_back(a2);
+        sig->args.push_back(a0);
+        FakeDbusWorld::instance().pushSignal(sig);
+        for (int i = 0; i < 10; ++i) {
+            reactor.runOnce(20);
+        }
+        CHECK_EQ(0U, link.phoneGeneration());
+    }
+    // Dropping a BMW link names function 1 on that one instance; only 0 and 1 are allowed.
+    CHECK(!link.requestAppsDisconnect(2U));
+    CHECK(!link.requestAppsDisconnect(kAlpsSpareSlot));
+    REQUIRE(link.requestAppsDisconnect(1U));
+    {
+        LockGuard g(FakeDbusWorld::instance().mu);
+        CHECK_EQ(static_cast<uint8_t>(1U),
+                 FakeDbusWorld::instance().sent_link_reqs.back().args[1].u8);
+    }
+    REQUIRE(link.requestAppsDisconnect(0U));
+    {
+        LockGuard g(FakeDbusWorld::instance().mu);
+        const FakeDbusMsg& req = FakeDbusWorld::instance().sent_link_reqs.back();
+        CHECK_EQ(std::string("BtApplDeviceDisconnectReq"), req.member);
+        REQUIRE(req.args.size() == 2U);
+        CHECK(req.args[0].u64 == 1ULL);
+        CHECK_EQ(static_cast<uint8_t>(0U), req.args[1].u8);
     }
 
     // Inject BtApplDeviceConnectInd(status=0, addr=6B, function=1, instance=5)

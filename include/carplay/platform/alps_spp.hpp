@@ -46,6 +46,8 @@ static const char kAlpsDbusSppInterface[] = "org.alps.evo.SPP";
 static const char kAlpsDbusDmInterface[] = "org.alps.evo.DM";
 static const uint16_t kAlpsConfigDataInterface = 0x6203U;
 static const uint64_t kAlpsDmFunctionSpp = 1ULL;
+static const uint64_t kAlpsDmFunctionCalls = 2ULL;
+static const uint64_t kAlpsDmFunctionMusic = 4ULL;
 // `libevo_btappl.so` `sppSendData` (build 202207190806) refuses more than 667 bytes with DataCfm
 // status 3: the MFi certificate, sent in 1024-byte pieces, ended the first wireless handshake in a car.
 static const size_t kAlpsMaxDataReqBytes = 512U;
@@ -220,6 +222,18 @@ public:
                                    int timeout_ms) = 0;
     virtual bool setDataInterface(uint8_t instance, uint8_t value, int timeout_ms) = 0;
     virtual bool requestSppDisconnect() = 0;
+    /// Asks the stack to open our SPP instance to the phone that is connected to the car for calls
+    /// or music (`BtApplDeviceConnectReq`). False when no such phone is known yet.
+    virtual bool requestSppConnect() { return false; }
+    /// Changes every time a phone connects for calls or music; 0 while none is known.
+    virtual uint32_t phoneGeneration() { return 0U; }
+    /// Takes over a phone that was connected before we listened. Ignored when one is known already.
+    virtual bool adoptPhone(const uint8_t /*address*/[6]) { return false; }
+    /// Drops one of BMW's own SPP links (function 1, instance 0 or 1; anything else is refused).
+    /// Only with `bt_dial_takeover`.
+    virtual bool requestAppsDisconnect(uint8_t /*instance*/) { return false; }
+    /// Status of our last refused or failed call, cleared by reading it; 0 = none.
+    virtual uint8_t takeCallFailure() { return 0U; }
     virtual void disconnectLink(const std::string& reason = "local disconnect") = 0;
     virtual bool sendData(const uint8_t* data, size_t len) = 0;
     virtual const std::string& lastError() const = 0;
@@ -247,6 +261,11 @@ public:
                                    int timeout_ms);
     virtual bool setDataInterface(uint8_t instance, uint8_t value, int timeout_ms);
     virtual bool requestSppDisconnect();
+    virtual bool requestSppConnect();
+    virtual uint32_t phoneGeneration();
+    virtual bool adoptPhone(const uint8_t address[6]);
+    virtual bool requestAppsDisconnect(uint8_t instance);
+    virtual uint8_t takeCallFailure();
     virtual void disconnectLink(const std::string& reason = "local disconnect");
     virtual bool sendData(const uint8_t* data, size_t len);
     virtual const std::string& lastError() const { return last_error_; }
@@ -275,6 +294,23 @@ struct AlpsSppManagerConfig {
     int restore_settle_timeout_ms;
     int restore_disconnect_timeout_ms;
     uint32_t restore_poll_interval_ms;
+    /// `bt_dial`: call the phone instead of only waiting for it. Off here; carplay.conf turns it on by default.
+    bool dial_phone;
+    uint32_t dial_first_delay_ms;
+    uint32_t dial_adopted_delay_ms;  // the phone was there before we started: nothing to wait for
+    uint32_t dial_retry_ms;
+    unsigned dial_max_attempts;
+    uint32_t dial_again_delay_ms;  // after a session, or when the car or our own slot is busy
+    unsigned dial_max_busy;        // "busy" answers that are not counted as attempts
+    /// `bt_dial_takeover`: the iPhone seems to give its iAP2 link to BMW Apps (slot 0) first, so drop
+    /// that link just before each call. Slot 0 is never touched otherwise. Default as above.
+    bool dial_takeover;
+    uint32_t takeover_first_delay_ms;  // lets BMW's own connections settle
+    uint32_t takeover_poll_ms;
+    uint32_t takeover_drop_timeout_ms;
+    uint32_t takeover_redial_ms;
+    uint32_t takeover_answer_timeout_ms;
+    unsigned takeover_max_calls;       // calls per attempt while slot 0 stays free
 
     AlpsSppManagerConfig()
         : double_read_delay_ms(20U),
@@ -285,7 +321,21 @@ struct AlpsSppManagerConfig {
           advertisement_repeat_ms(60000U),
           restore_settle_timeout_ms(3000),
           restore_disconnect_timeout_ms(5000),
-          restore_poll_interval_ms(100U) {}
+          restore_poll_interval_ms(100U),
+          dial_phone(false),
+          dial_first_delay_ms(5000U),
+          dial_adopted_delay_ms(3000U),
+          dial_retry_ms(20000U),
+          dial_max_attempts(5U),
+          dial_again_delay_ms(5000U),
+          dial_max_busy(120U),
+          dial_takeover(false),
+          takeover_first_delay_ms(15000U),
+          takeover_poll_ms(100U),
+          takeover_drop_timeout_ms(3000U),
+          takeover_redial_ms(700U),
+          takeover_answer_timeout_ms(8000U),
+          takeover_max_calls(4U) {}
 };
 
 class AlpsSppManagerListener {
@@ -315,6 +365,12 @@ public:
     void disconnect(const std::string& reason = "local disconnect");
     bool sendData(const uint8_t* data, size_t len);
     void setListener(AlpsSppManagerListener* listener) { listener_ = listener; }
+
+    /// No calls to the phone (and no dropping of BMW's links) while a CarPlay session starts or
+    /// runs. `fresh_calls` on resume: a session really ran, so call again at once, counted anew.
+    void setCallsPaused(bool paused, bool fresh_calls = false);
+    /// Calls go on, but only after the phone has left the car's Bluetooth and come back.
+    void callWhenPhoneReturns();
 
     /// Read-only probe of ALPS BMW Apps slot 0 (`kAlpsBmwAppsSlot`) using the open snapshot reader.
     bool readBmwAppsSlot(AppsSlot& out);
@@ -357,6 +413,13 @@ private:
     void handleLinkDisconnected(const std::string& reason);
     void handleLinkFatalError(const std::string& reason);
     void handleAdvertTimer(uint32_t timer_id);
+    void dialPhoneIfDue();
+    void adoptConnectedPhone();
+    /// Bit n set: BMW's SPP slot n (0 or 1) holds a phone. False when slot 0 is unreadable.
+    bool readBmwLinks(unsigned& up, std::string* text = NULL);
+    void startTakeover();
+    void handleTakeoverTimer();
+    void endTakeover();
 
     bool configureBorrowedSlot(std::string* error_out);
     bool restoreBorrowedSlot(std::string* error_out);
@@ -378,6 +441,18 @@ private:
     uint32_t advert_timer_id_;
     int64_t advert_start_ns_;
     AdvertisementSchedule advert_schedule_;
+    uint32_t dial_generation_;
+    unsigned dial_attempts_;
+    bool dial_paused_;
+    int64_t dial_next_ns_;
+    enum TakeoverPhase { kTakeoverIdle, kTakeoverDropping, kTakeoverRedial, kTakeoverCalling };
+    unsigned dial_busy_;
+    unsigned adopt_checks_;  // looks left for a phone that was connected before the start
+    bool adopted_;
+    TakeoverPhase takeover_phase_;
+    uint32_t takeover_timer_id_;
+    int64_t takeover_deadline_ns_;
+    unsigned takeover_calls_;
 
     bool started_;
     bool connected_;

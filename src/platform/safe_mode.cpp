@@ -453,6 +453,18 @@ bool loadDaemonConfigFile(const std::string& path,
                 return false;
             }
             out.kombi_nav = b;
+        } else if (key == "bt_dial") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for bt_dial";
+                return false;
+            }
+            out.bt_dial = b;
+        } else if (key == "bt_dial_takeover") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for bt_dial_takeover";
+                return false;
+            }
+            out.bt_dial_takeover = b;
         } else if (key == "wireless_frame_pacing_ms") {
             if (!parseUintRange(val, 0UL, 50UL, u)) {
                 error_out = path + ": invalid wireless_frame_pacing_ms (0..50)";
@@ -540,6 +552,8 @@ void applyDaemonFileConfig(const DaemonFileConfig& file_cfg, CarPlayDaemonConfig
         file_cfg.wired_firewall_ip6tables;
     daemon_cfg.connectivity_config.wireless_firewall_config.enabled = file_cfg.wireless_firewall;
     daemon_cfg.connectivity_config.wireless_firewall_config.ipv4 = file_cfg.wireless_firewall_ipv4;
+    daemon_cfg.connectivity_config.alps_config.dial_phone = file_cfg.bt_dial;
+    daemon_cfg.connectivity_config.alps_config.dial_takeover = file_cfg.bt_dial_takeover;
     daemon_cfg.connectivity_config.wireless_firewall_config.ip6tables_path =
         file_cfg.wired_firewall_ip6tables;
     daemon_cfg.connectivity_config.usb_bridge_config.ncm_class_requests =

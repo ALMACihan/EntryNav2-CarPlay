@@ -470,6 +470,33 @@ TEST_CASE(parsesLogLevelKey) {
     removeTempDir(dir);
 }
 
+TEST_CASE(callsThePhoneByDefault) {
+    const std::string dir = makeTempDir("safe_mode_dial");
+    REQUIRE(!dir.empty());
+    const std::string conf = plat::joinPath(dir, "carplay.conf");
+    const struct { const char* text; bool ok; bool dial; bool takeover; } cases[] = {
+        {"wireless=1\n", true, true, true},
+        {"wireless=1\nbt_dial=0\n", true, false, true},
+        {"wireless=1\nbt_dial_takeover=0\n", true, true, false},
+        {"bt_dial=1\nbt_dial_takeover=1\n", true, true, true},
+        {"bt_dial=maybe\n", false, false, false},
+        {"bt_dial_takeover=2x\n", false, false, false}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        REQUIRE(plat::writeFileAtomic(conf, reinterpret_cast<const uint8_t*>(cases[i].text),
+                                      strlen(cases[i].text)));
+        plat::DaemonFileConfig f;
+        std::string err;
+        CHECK_EQ(cases[i].ok, plat::loadDaemonConfigFile(conf, f, err));
+        if (cases[i].ok) {
+            plat::CarPlayDaemonConfig d;
+            plat::applyDaemonFileConfig(f, d);
+            CHECK_EQ(cases[i].dial, d.connectivity_config.alps_config.dial_phone);
+            CHECK_EQ(cases[i].takeover, d.connectivity_config.alps_config.dial_takeover);
+        }
+    }
+    removeTempDir(dir);
+}
+
 TEST_CASE(audioOutputDefaultsToBluetoothAndCarplayIsOptIn) {
     const std::string dir = makeTempDir("safe_mode_audio_default");
     const std::string conf = plat::joinPath(dir, "carplay.conf");
