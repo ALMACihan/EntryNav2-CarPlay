@@ -433,6 +433,7 @@ private:
                phone_warning_;
     }
     bool ringStaysInCarPlay() const;
+    bool callStaysInCarPlay() const;
     void notePhoneWarning();
     void stepCall(bool covered, long now);
     void updatePopupPeek(bool covered, bool overlay, long now);
@@ -487,6 +488,7 @@ private:
     long call_held_since_;  // CarPlay has had the controller in this call since then; -1 = not
     int ring_tries_;
     bool ring_attempt_;   // the attempt in progress began while it rang
+    bool popup_holds_;    // our popup took the controller from the call screen, which has not come back
     bool ring_refused_;   // iDrive keeps its answer / decline popup: let the driver see it
     bool phone_warning_;  // iDrive's phone warning, raised by a key meant for CarPlay, is being closed
     long now_;  // of the latest call that carried a time

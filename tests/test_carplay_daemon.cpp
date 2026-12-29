@@ -1122,10 +1122,10 @@ TEST_CASE(activeCallTakesTheControllerBack) {
     REQUIRE(r.io.popups.size() == 1U);
     CHECK(r.io.popups[0]);
     CHECK_EQ(0U, r.holdsAsked());
-    CHECK(!r.hold.pictureOnTop(r.io.service));
-    // iDrive gives the focus to our blank state: only now does the picture return.
+    // Our popup has the controller, so nothing pressed reaches the call: no black screen (#66).
+    CHECK(r.hold.pictureOnTop(r.io.service));
     r.hold.carPlayFocus(true);
-    CHECK_EQ(1U, r.count("popup 0"));
+    CHECK_EQ(0U, r.count("popup 1"));
     CHECK(r.hold.pictureOnTop(r.io.service));
     REQUIRE(r.io.popups.size() == 2U);
     CHECK(!r.io.popups[1]);
@@ -1136,8 +1136,57 @@ TEST_CASE(activeCallFocusAndScreenInEitherOrder) {
     r.hold.callChanged(true, 102L);
     r.hold.carPlayFocus(false);
     r.hold.screenChanged(plat::kActiveCallsScreen);
-    CHECK_EQ(1U, r.count("popup 1"));
-    CHECK(!r.hold.pictureOnTop(r.io.service));
+    CHECK_EQ(1U, r.popupsOpened());
+    CHECK_EQ(0U, r.count("popup 1"));
+    CHECK(r.hold.pictureOnTop(r.io.service));
+}
+
+// app.log of 2026-12-29 (#66): twice in one call CarPlay was gone for 1.7 to 2 s, until iDrive gave the
+// controller back.
+TEST_CASE(activeCallLeavesNoBlackScreenWhileTheControllerIsAsked) {
+    CallRig r;
+    for (long at = 133L; at <= 143L; at += 10L) {
+        r.hold.callChanged(true, at);
+        r.callScreen(plat::kActiveCallsScreen);
+        r.hold.screenChanged(50004);  // our own popup
+        r.poll(at);
+        CHECK(r.hold.pictureOnTop(r.io.service));
+        r.poll(at + 1L);  // asked, popup closed: the focus follows within the second
+        CHECK(r.hold.pictureOnTop(r.io.service));
+        r.hold.carPlayFocus(true);
+        r.poll(at + 2L);
+        CHECK(r.hold.pictureOnTop(r.io.service));
+    }
+    CHECK_EQ(2U, r.holdsAsked());
+    CHECK_EQ(0U, r.count("popup 1"));
+}
+
+// A press must never reach a call screen that CarPlay covers: it would end the call (#24).
+TEST_CASE(activeCallScreenWithTheControllerIsAlwaysShown) {
+    for (int i = 0; i < 4; ++i) {
+        CallRig r;
+        r.hold.callChanged(true, 102L);
+        r.callScreen(plat::kActiveCallsScreen);
+        if (i == 0) {  // iDrive's screen pushes our popup away
+            r.hold.screenChanged(50004);
+            r.hold.screenChanged(plat::kActiveCallsScreen);
+        } else if (i == 1) {  // iDrive refuses and shows its screen again
+            r.hold.screenChanged(50004);
+            r.poll(102L);
+            r.poll(103L);
+            r.hold.screenChanged(plat::kActiveCallsScreen);
+        } else if (i == 2) {  // refused without a word
+            r.hold.screenChanged(50004);
+            r.poll(102L);
+            r.poll(103L);
+            r.poll(104L);
+        } else {  // our popup never came
+            r.poll(102L);
+            r.poll(103L);
+        }
+        CHECK(!r.hold.pictureOnTop(r.io.service));
+        CHECK_EQ(1U, r.count("popup 1"));
+    }
 }
 
 TEST_CASE(activeCallAsksUnderOurPopupThenStaysAside) {
@@ -1147,7 +1196,9 @@ TEST_CASE(activeCallAsksUnderOurPopupThenStaysAside) {
     bool under_popup = false;
     for (long t = 102L; t < 400L; ++t) {
         r.poll(t);
-        CHECK(!r.hold.pictureOnTop(r.io.service));  // never over a call screen with the focus
+        if (t > 103L) {
+            CHECK(!r.hold.pictureOnTop(r.io.service));  // never over a call screen with the focus
+        }
         if (!r.io.popups.empty() && r.io.popups.back()) {
             r.hold.screenChanged(50006);  // our own popup
         } else {
@@ -1186,10 +1237,11 @@ TEST_CASE(activeCallReclaimsWhen508DisplacesOwnPopupOrCdsRepeats) {
         r.hold.callChanged(true, 874L);
         r.callScreen(plat::kActiveCallsScreen);
         CHECK_EQ(1U, r.popupsOpened());
-        CHECK(!r.hold.pictureOnTop(r.io.service));
         r.hold.screenChanged(50004);
         r.poll(874L);
+        CHECK(r.hold.pictureOnTop(r.io.service));
         r.hold.screenChanged(plat::kActiveCallsScreen);  // 508 displaces our popup
+        CHECK(!r.hold.pictureOnTop(r.io.service));
         r.poll(875L);
         CHECK_EQ(1U, r.holdsAsked());
         r.poll(876L);
@@ -1211,15 +1263,14 @@ TEST_CASE(activeCallReclaimsWhen508DisplacesOwnPopupOrCdsRepeats) {
         r.hold.callChanged(true, 893L);
         r.hold.carPlayFocus(false);
         r.poll(893L);
-        CHECK_EQ(1U, r.count("popup 1"));
         CHECK_EQ(1U, r.popupsOpened());
-        CHECK(!r.hold.pictureOnTop(r.io.service));
+        CHECK(r.hold.pictureOnTop(r.io.service));
         r.hold.screenChanged(50004);
         r.poll(894L);
         CHECK_EQ(1U, r.holdsAsked());
         r.hold.carPlayFocus(true);
         CHECK(r.hold.pictureOnTop(r.io.service));
-        CHECK_EQ(1U, r.count("popup 0"));
+        CHECK_EQ(0U, r.count("popup 1"));
     }
 
     // 3. Refused try 1 where iDrive does not re-emit 508 after our popup closes (screen_ stays
@@ -1231,7 +1282,9 @@ TEST_CASE(activeCallReclaimsWhen508DisplacesOwnPopupOrCdsRepeats) {
         r.hold.screenChanged(50004);
         for (long t = 102L; t < 130L; ++t) {
             r.poll(t);
-            CHECK(!r.hold.pictureOnTop(r.io.service));
+            if (t > 103L) {
+                CHECK(!r.hold.pictureOnTop(r.io.service));
+            }
         }
         CHECK_EQ(static_cast<size_t>(plat::HoldMachine::kCallReclaims), r.popupsOpened());
         CHECK_EQ(static_cast<size_t>(plat::HoldMachine::kCallReclaims), r.holdsAsked());

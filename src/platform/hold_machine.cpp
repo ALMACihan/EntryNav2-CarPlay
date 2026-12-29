@@ -46,6 +46,7 @@ HoldMachine::HoldMachine(HoldIo& io)
       call_held_since_(-1),
       ring_tries_(0),
       ring_attempt_(false),
+      popup_holds_(false),
       ring_refused_(false),
       phone_warning_(false),
       now_(0),
@@ -169,6 +170,9 @@ void HoldMachine::screenChanged(int screen) {
     if (screen == kIncomingCallScreen && screen_ != screen && call_step_ == kCallIdle) {
         ring_tries_ = 0;  // another call
         ring_refused_ = false;
+    }
+    if (screen == kActiveCallsScreen && screen_ != screen) {
+        popup_holds_ = false;  // a press would reach the call
     }
     screen_ = screen;
     if (screen != kPhoneWarningScreen && screen < kOurScreensFrom) {
@@ -505,6 +509,14 @@ bool HoldMachine::ringStaysInCarPlay() const {
            (screen_ == kIncomingCallScreen || (ring_attempt_ && call_step_ != kCallIdle));
 }
 
+/// The same for the call screen: with the picture gone the driver saw black for up to 2 s (#66). It stays
+/// while our popup has the controller, and for the second in which iDrive hands it back.
+bool HoldMachine::callStaysInCarPlay() const {
+    return popup_holds_ && !popup_.active() &&
+           (call_step_ == kCallOwnPopup ||
+            (call_step_ == kCallAskedUnder && now_ <= call_step_at_));
+}
+
 /// The wheel's telephone key was for CarPlay's call, but iDrive answered it with its own warning. Taken
 /// from iDrive the same way as a call screen, once per press; if iDrive refuses, the warning stays.
 void HoldMachine::notePhoneWarning() {
@@ -530,9 +542,7 @@ void HoldMachine::callScreenTakesOver() {
     notePhoneWarning();
     if ((screen_ == kIncomingCallScreen || screen_ == kActiveCallsScreen || phone_warning_) &&
         steppingAside(prev_overlay_)) {
-        if (!ringStaysInCarPlay()) {
-            updatePopupPeek(true, true, now_);
-        }
+        const bool ring_stays = ringStaysInCarPlay();
         if (screen_ == kActiveCallsScreen && ring_attempt_ && !popup_open_) {
             call_step_ = kCallIdle;  // the call was answered: do not sit out the ringing attempt
         }
@@ -540,6 +550,9 @@ void HoldMachine::callScreenTakesOver() {
             stepCall(true, now_);
             // now_ is as old as the latest poll: our popup still gets its full second.
             call_step_at_ = -1;
+        }
+        if (!ring_stays && !callStaysInCarPlay()) {
+            updatePopupPeek(true, true, now_);
         }
     }
 }
@@ -576,6 +589,7 @@ void HoldMachine::stepCall(bool covered, long now) {
             ++tries;
             ring_attempt_ = ringing;
             popup_open_ = true;
+            popup_holds_ = true;
             io_.ownPopup(true);
             say("call: iDrive screen %d has the controller: our own popup opened (event %u) to ask "
                 "under it (try %d of %d)",
@@ -586,6 +600,9 @@ void HoldMachine::stepCall(bool covered, long now) {
         case kCallOwnPopup:
             if (waited < 1) {
                 return;
+            }
+            if (screen_ == kActiveCallsScreen) {
+                popup_holds_ = false;  // our popup never came up
             }
             io_.triggerEvent(rhmi::kEvHoldCarPlay);
             closeOwnPopup();
@@ -735,8 +752,8 @@ void HoldMachine::poll(const ServiceState& service, long now, int64_t now_ms) {
         // iDrive is back on our blank state: an earlier departure was transient, not a hard key.
         left_seen_ = 0;
     }
-    // During a call the picture only stays while our blank state has the controller: otherwise a
-    // press meant for CarPlay would end the call.
+    // During a call the picture only stays while our blank state or our popup has the controller:
+    // otherwise a press meant for CarPlay would end the call.
     notePhoneWarning();
     // The tries bound a fight over the focus. Once CarPlay has kept the controller for a while,
     // iDrive's call screen returning is a new event: a long or a second call gets tries again.
@@ -761,7 +778,7 @@ void HoldMachine::poll(const ServiceState& service, long now, int64_t now_ms) {
         return;
     }
     stepCall(covered, now);
-    updatePopupPeek(covered && !ringStaysInCarPlay(), overlay, now);
+    updatePopupPeek(covered && !ringStaysInCarPlay() && !callStaysInCarPlay(), overlay, now);
     if (rose) {
         waiting_ = false;
         if (unheld_) {
