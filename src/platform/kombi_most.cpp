@@ -26,6 +26,9 @@ static const uint32_t kAnswerTimeoutMs = 10000U;
 static const uint32_t kPolicyRecheckMs = 5000U;
 static const unsigned kMaxConsecutiveTimeouts = 5U;
 static const uint32_t kPauseRetryMs = 30000U;
+static const uint32_t kOfferRetryMs = 1000U;   // fields may come right after the cluster's offer
+static const unsigned kMaxSizeRetries = 40U;   // per CarPlay session
+static const unsigned kSizeRefusalsLogged = 12U;
 // The phone reports "no route" (0) for a moment within a route, and "loading" / "locating" (3, 4) for
 // longer. Hiding and showing the frame again at each of them would bring the navigation page back
 // over the page the driver picked, so the display stays through such a gap.
@@ -741,6 +744,10 @@ KombiMostHud::KombiMostHud(const KombiMostConfig& cfg)
       resume_after_off_(false),
       paused_by_timeouts_(false),
       paused_at_ms_(0U),
+      sizes_missing_(false),
+      offered_while_stopped_(false),
+      size_retries_(0U),
+      size_refusals_logged_(0U),
       create_sent_(false),
       adds_sent_(false),
       channel_(0U),
@@ -903,6 +910,10 @@ void KombiMostHud::onMessage(const VmostMsgView& m) {
         }
         if (phase_ != kPhaseCreating && hud_addr_ != 0U && m.addr == hud_addr_ &&
             m.data != NULL && m.len > 0U) {
+            if (phase_ == kPhaseStopped && sizes_missing_ && !offered_while_stopped_) {
+                offered_while_stopped_ = true;
+                paused_at_ms_ = last_tick_ms_;
+            }
             std::vector<uint8_t> cur(m.data, m.data + m.len);
             if (!last_moved_payload_.empty() && cur != last_moved_payload_ &&
                 phase_ == kPhaseReady) {
@@ -1001,6 +1012,11 @@ void KombiMostHud::onMessage(const VmostMsgView& m) {
                 }
             } else {
                 ++sizes_refused_;
+                if (size_refusals_logged_ < kSizeRefusalsLogged) {
+                    ++size_refusals_logged_;
+                    CARPLAY_LOG_INFO("kombi", "HUD_Terminal refused a field size: op=0x%x data=[%s]",
+                                     static_cast<unsigned>(m.op), hexBytes(m.data, m.len).c_str());
+                }
             }
             size_t received = 0U;
             for (size_t i = 0U; i < 6U; ++i) {
@@ -1186,6 +1202,9 @@ void KombiMostHud::onSizesComplete(uint32_t now_ms) {
         return;
     }
     stopWithReason(why.c_str());
+    // BMW's navigation makes the fields, perhaps later than CarPlay's guidance starts (#91).
+    sizes_missing_ = true;
+    paused_at_ms_ = now_ms;
 }
 
 void KombiMostHud::startLookup(uint32_t now_ms, VmostPort& port) {
@@ -1674,6 +1693,8 @@ void KombiMostHud::stopWithReason(const char* why) {
     send_queue_.clear();
     in_flight_.clear();
     paused_by_timeouts_ = false;
+    sizes_missing_ = false;
+    offered_while_stopped_ = false;
     phase_ = kPhaseStopped;
 }
 
@@ -1700,11 +1721,18 @@ void KombiMostHud::resumeAfterPause(uint32_t now_ms, bool want_guidance) {
     } else if (phase_ == kPhaseStopped && paused_by_timeouts_ && want_guidance &&
                static_cast<uint32_t>(now_ms - paused_at_ms_) >= kPauseRetryMs) {
         CARPLAY_LOG_INFO("kombi", "MOST HUD_Terminal: trying again after the pause");
+    } else if (phase_ == kPhaseStopped && sizes_missing_ && want_guidance &&
+               size_retries_ < kMaxSizeRetries &&
+               static_cast<uint32_t>(now_ms - paused_at_ms_) >=
+                   (offered_while_stopped_ ? kOfferRetryMs : kPauseRetryMs)) {
+        ++size_retries_;
     } else {
         return;
     }
     resume_after_off_ = false;
     paused_by_timeouts_ = false;
+    sizes_missing_ = false;
+    offered_while_stopped_ = false;
     consecutive_timeouts_ = 0U;
     has_shown_view_ = false;  // draw everything again
     phase_ = kPhaseIdle;
@@ -1761,6 +1789,7 @@ void KombiMostHud::tick(uint32_t now_ms, VmostPort& port) {
     }
 
     if (ended) {
+        size_retries_ = 0U;
         if (tearing_) {
             retry_after_undo_ = true;
         } else if (phase_ == kPhaseStopped) {

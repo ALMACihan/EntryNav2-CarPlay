@@ -641,6 +641,86 @@ TEST_CASE(kombiMostOneLostAnswerDoesNotStopTheUpdates) {
     CHECK_EQ(static_cast<size_t>(1U), countSent(port, from, plat::kMostHudText));
 }
 
+/// Runs for `ms` against a cluster of a car with BMW navigation that has fields only from `ready`.
+unsigned runRefusingCluster(plat::KombiMostHud& hud, MockVmostPort& port, uint32_t& now,
+                            uint32_t ms, bool ready) {
+    unsigned asked = 0U;
+    const uint32_t end = now + ms;
+    while (now < end) {
+        now += 25U;
+        const size_t before = port.sent.size();
+        hud.tick(now, port);
+        for (size_t i = before; i < port.sent.size(); ++i) {
+            const SentVmostMsg sent = port.sent[i];
+            if (sent.fblock == plat::kMostRegistryFblock) {
+                const uint8_t reg[] = {0x01U, 0x01U, 0x82U, 0x00U, 0x01U, 0x00U, 0x52U, 0x00U};
+                plat::VmostMsgView rm;
+                rm.fblock = plat::kMostRegistryFblock;
+                rm.inst = plat::kMostRegistryInst;
+                rm.fkt = plat::kMostRegistryFkt;
+                rm.op = plat::kMostOpStatus;
+                rm.data = reg;
+                rm.len = sizeof(reg);
+                hud.onMessage(rm);
+            } else if (sent.fblock == plat::kMostHudFblock && sent.fkt == plat::kMostHudSize) {
+                ++asked;
+                plat::VmostMsgView m = hudAnswer(plat::kMostHudSize);
+                const uint8_t sz[6] = {sent.data[0], sent.data[1], 0x00U, 120U, 0x00U, 120U};
+                const uint8_t no[3] = {0x20U, 0x00U, 0x01U};
+                m.op = ready ? plat::kMostOpResultAck : plat::kMostOpErrorAck;
+                m.data = ready ? sz : no;
+                m.len = ready ? sizeof(sz) : sizeof(no);
+                hud.onMessage(m);
+            } else if (sent.fblock == plat::kMostHudFblock) {
+                hud.onMessage(hudAnswer(sent.fkt));
+            }
+        }
+    }
+    return asked;
+}
+
+// #91: an F30 whose cluster refused the size of every field once; the arrows then stayed away.
+TEST_CASE(kombiMostAsksAgainAfterRefusedSizes) {
+    plat::KombiMostHud hud(plainConfig());
+    MockVmostPort port;
+    uint32_t now = 1000U;
+    hud.updateGuidance(viewSnapshot(iap2::kKombiDirLeft, "300"));
+    CHECK_EQ(6U, runRefusingCluster(hud, port, now, 5000U, false));
+    CHECK_EQ(6U, runRefusingCluster(hud, port, now, 30000U, false));
+    CHECK_EQ(0U, countSent(port, 0U, plat::kMostHudShow));
+    CHECK(runRefusingCluster(hud, port, now, 32000U, true) >= 6U);
+    CHECK(countSent(port, 0U, plat::kMostHudShow) > 0U);
+}
+
+TEST_CASE(kombiMostAsksAgainWhenTheClusterOffersItsDisplay) {
+    plat::KombiMostHud hud(plainConfig());
+    MockVmostPort port;
+    uint32_t now = 1000U;
+    hud.updateGuidance(viewSnapshot(iap2::kKombiDirLeft, "300"));
+    runRefusingCluster(hud, port, now, 5000U, false);
+    const uint8_t on[1] = {0x01U};
+    plat::VmostMsgView m;
+    m.addr = 0x0101U;
+    m.fblock = plat::kMostNavFblock;
+    m.inst = plat::kMostNavInst;
+    m.fkt = plat::kMostNavMovedFkt;
+    m.op = plat::kMostOpStartResult;
+    m.data = on;
+    m.len = sizeof(on);
+    hud.onMessage(m);
+    CHECK_EQ(6U, runRefusingCluster(hud, port, now, 4000U, true));
+    CHECK(countSent(port, 0U, plat::kMostHudShow) > 0U);
+}
+
+TEST_CASE(kombiMostStopsAskingAClusterThatAlwaysRefuses) {
+    plat::KombiMostHud hud(plainConfig());
+    MockVmostPort port;
+    uint32_t now = 1000U;
+    hud.updateGuidance(viewSnapshot(iap2::kKombiDirLeft, "300"));
+    runRefusingCluster(hud, port, now, 1500000U, false);
+    CHECK_EQ(0U, runRefusingCluster(hud, port, now, 120000U, false));
+}
+
 TEST_CASE(kombiMostTriesAgainAfterMissingAnswers) {
     plat::KombiMostHud hud(plainConfig());
     MockVmostPort port;
