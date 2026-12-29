@@ -487,8 +487,11 @@ func TestJobKilled(t *testing.T) {
 	put(t, u, "fake/cp.slow", "EntryCarPlay.xml")
 	rec := &recorder{hook: func(p api.Progress) {
 		if p.Step == "install" && p.State == "running" {
-			pid, _ := strconv.Atoi(strings.TrimSpace(get(t, u, "tmp/carplay-installer.lock/pid")))
-			exec.Command("kill", "-9", strconv.Itoa(pid)).Run()
+			// Everything the job started too: it would go on writing while the test's folder is
+			// being removed. pkill fails once nothing is left.
+			for i := 0; i < 50 && exec.Command("pkill", "-9", "-f", u.Root).Run() == nil; i++ {
+				time.Sleep(20 * time.Millisecond)
+			}
 		}
 	}}
 	_, err := c.Install(t.Context(), pack(t, "1.0.0", nil), "1.0.0", rec.reporter())
