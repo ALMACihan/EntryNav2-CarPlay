@@ -600,15 +600,15 @@ void applyDaemonFileConfig(const DaemonFileConfig& file_cfg, CarPlayDaemonConfig
     }
 }
 
-const char* const kDefaultWiredMfiI2cSpec = "/dev/i2c-0:0x10";
+const char* const kDefaultMfiI2cSpec = "/dev/i2c-0:0x10";
 
-bool applyWiredMfiDefault(bool mfi_set_by_file, bool mfi_set_by_cli, CarPlayDaemonConfig& daemon_cfg) {
-    if (!daemon_cfg.enable_wired || mfi_set_by_file || mfi_set_by_cli ||
-        daemon_cfg.mfi_i2c_config.enabled) {
+bool applyMfiDefault(bool mfi_set_by_file, bool mfi_set_by_cli, CarPlayDaemonConfig& daemon_cfg) {
+    if ((!daemon_cfg.enable_wired && !daemon_cfg.enable_wireless) || mfi_set_by_file ||
+        mfi_set_by_cli || daemon_cfg.mfi_i2c_config.enabled) {
         return false;
     }
     MfiI2cConfig mfi;
-    if (!parseMfiI2cSpec(kDefaultWiredMfiI2cSpec, mfi, NULL)) {
+    if (!parseMfiI2cSpec(kDefaultMfiI2cSpec, mfi, NULL)) {
         return false;
     }
     daemon_cfg.mfi_i2c_config = mfi;

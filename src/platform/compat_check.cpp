@@ -1445,16 +1445,17 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
         if (!config.has_mfi_i2c_override && file_cfg.loaded_from_file) {
             mfi_cfg = file_cfg.mfi_i2c_config;
         }
-        // carplayd enables the default coprocessor for wired CarPlay unless mfi_i2c is set.
+        // carplayd enables the default coprocessor for wired and wireless CarPlay unless mfi_i2c is set.
         if (!mfi_cfg.enabled && !config.has_mfi_i2c_override && !file_cfg.mfi_i2c_set &&
-            (usb_mode || file_cfg.wired) && parseMfiI2cSpec(kDefaultWiredMfiI2cSpec, mfi_cfg, NULL)) {
+            (usb_mode || file_cfg.wired || file_cfg.wireless) &&
+            parseMfiI2cSpec(kDefaultMfiI2cSpec, mfi_cfg, NULL)) {
             report.add(kCompatLineInfo, "mfi_default",
-                       std::string("wired: mfi_i2c not set, carplayd uses ") + kDefaultWiredMfiI2cSpec +
+                       std::string("mfi_i2c not set, carplayd uses ") + kDefaultMfiI2cSpec +
                            " (set mfi_i2c= empty to opt out)");
         }
         if (!mfi_cfg.enabled) {
             report.add(kCompatLineInfo, "mfi",
-                       "disabled (wired uses /dev/i2c-0:0x10 unless mfi_i2c= is set empty; "
+                       "disabled (CarPlay uses /dev/i2c-0:0x10 unless mfi_i2c= is set empty; "
                        "or set mfi_i2c=... / --mfi-i2c=DEV[:ADDR])");
         } else {
             std::string mfi_detail;

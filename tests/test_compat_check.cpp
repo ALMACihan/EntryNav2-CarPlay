@@ -959,6 +959,23 @@ TEST_CASE(compatMfiConfiguredAndOptInReadStates) {
         CHECK_EQ(static_cast<int>(plat::kCompatLineOk), static_cast<int>(mfi->level));
     }
 
+    // 1b. Not configured: wireless gets the default coprocessor like wired, an empty value opts out
+    for (int i = 0; i < 3; ++i) {
+        const char* const bodies[] = {"wired=1\n", "wireless=1\n", "wireless=1\nmfi_i2c=\n"};
+        const bool expect_default = i < 2;
+        const std::string body(bodies[i]);
+        const std::string path = plat::joinPath(dir, "default.conf");
+        REQUIRE(plat::writeFileAtomic(path, reinterpret_cast<const uint8_t*>(body.data()), body.size()));
+        FakeCompatSystemOps ops;
+        plat::CompatCheckConfig cfg;
+        cfg.data_dir = dir;
+        cfg.config_file = path;
+        cfg.state_file = plat::joinPath(dir, "state");
+        const plat::CompatReport r = plat::runCompatChecks(cfg, &ops);
+        CHECK_EQ(expect_default, findLine(r, "mfi_default") != NULL);
+        CHECK_EQ(expect_default, ops.mfi_query_called);
+    }
+
     // 2. Explicit CLI --no-mfi-i2c override suppresses carplay.conf mfi_i2c
     {
         FakeCompatSystemOps ops;
