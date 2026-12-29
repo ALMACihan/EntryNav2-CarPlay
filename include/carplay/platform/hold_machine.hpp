@@ -271,6 +271,8 @@ static const int kScreenUnknown = -1;
 static const int kOurScreensFrom = 50000;
 // hmi.graphicalContext visibleContext of iDrive's FM station page (auto-raised by AF tuner).
 static const int kRadioStationScreen = 523;
+// The same for DAB: iDrive opened it when Siri closed while the car's radio played (#32).
+static const int kDabStationScreen = 883;
 // hmi.graphicalContext visibleContext of iDrive's Media/Radio menu (auto-raised when audio leaves FM).
 static const int kMediaMenuScreen = 20;
 // iDrive's audio source popup after a MEDIA press. It takes the controller, CarPlay stays visible under it.

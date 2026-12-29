@@ -255,7 +255,8 @@ bool HoldMachine::appKeyRecent() {
 }
 
 bool HoldMachine::winBackRadioPage(long now) {
-    if (screen_ != kRadioStationScreen && screen_ != kMediaMenuScreen) {
+    if (screen_ != kRadioStationScreen && screen_ != kDabStationScreen &&
+        screen_ != kMediaMenuScreen) {
         return false;
     }
     long age = 0;
