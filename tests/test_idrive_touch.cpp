@@ -479,8 +479,10 @@ TEST_CASE(holdMachineFmRadioAfWinBackAndOwnPopupCleanup) {
         CHECK_EQ(std::string("hide"), io.sends.back());
     }
 
-    // 1b. The DAB station list, in the order of a car's log (#32): the screen first, then the focus.
-    for (int key = 0; key < 2; ++key) {
+    // 1b. The DAB station list (#32) and the Bluetooth audio page (#63), in the order of the cars'
+    // logs: the screen first, then the focus.
+    for (int n = 0; n < 4; ++n) {
+        const int key = n % 2;
         RecordingHoldIo io;
         HoldMachine hm(io);
         hm.showAndHold("open", 10L);
@@ -491,7 +493,7 @@ TEST_CASE(holdMachineFmRadioAfWinBackAndOwnPopupCleanup) {
         io.sends.clear();
         io.has_hard_key = key == 1;
         io.hard_key_age_s = 2L;
-        hm.screenChanged(kDabStationScreen);
+        hm.screenChanged(n < 2 ? 883 : 1013);
         hm.carPlayFocus(false);
         hm.carPlayVisible(false, 20L);
         hm.poll(io.svc, 20L);

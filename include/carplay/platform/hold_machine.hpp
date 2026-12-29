@@ -273,6 +273,9 @@ static const int kOurScreensFrom = 50000;
 static const int kRadioStationScreen = 523;
 // The same for DAB: iDrive opened it when Siri closed while the car's radio played (#32).
 static const int kDabStationScreen = 883;
+// iDrive's Bluetooth audio page. iDrive opened it over CarPlay at a cold start, when the phone's
+// Bluetooth connected (#63).
+static const int kBluetoothAudioScreen = 1013;
 // hmi.graphicalContext visibleContext of iDrive's Media/Radio menu (auto-raised when audio leaves FM).
 static const int kMediaMenuScreen = 20;
 // iDrive's audio source popup after a MEDIA press. It takes the controller, CarPlay stays visible under it.

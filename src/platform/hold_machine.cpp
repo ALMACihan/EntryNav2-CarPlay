@@ -256,13 +256,13 @@ bool HoldMachine::appKeyRecent() {
 
 bool HoldMachine::winBackRadioPage(long now) {
     if (screen_ != kRadioStationScreen && screen_ != kDabStationScreen &&
-        screen_ != kMediaMenuScreen) {
+        screen_ != kBluetoothAudioScreen && screen_ != kMediaMenuScreen) {
         return false;
     }
     long age = 0;
     if (io_.hardKeyAge(&age) && age <= kHardKeyS) {
         if (!left_seen_) {
-            say("hold: iDrive's radio page %ld s after a key left to iDrive: driver's choice", age);
+            say("hold: iDrive's audio page %ld s after a key left to iDrive: driver's choice", age);
         }
         return false;
     }
@@ -272,7 +272,7 @@ bool HoldMachine::winBackRadioPage(long now) {
     }
     if (radio_backs_ >= kRadioBacksMax) {
         if (!left_seen_) {
-            say("hold: iDrive's radio page again, %d times in %d s: CarPlay steps aside this time",
+            say("hold: iDrive's audio page again, %d times in %d s: CarPlay steps aside this time",
                 radio_backs_, kRadioWindowS);
         }
         return false;
@@ -282,9 +282,9 @@ bool HoldMachine::winBackRadioPage(long now) {
     hold_tries_ = 0;
     menu_route_tries_ = 0;
     popup_tried_ = false;
-    say("hold: iDrive raised its radio page (screen %d) without a key: back to state %u, %d of %d in %d s",
+    say("hold: iDrive raised its audio page (screen %d) without a key: back to state %u, %d of %d in %d s",
         screen_, rhmi::kCarPlayState, radio_backs_, kRadioBacksMax, kRadioWindowS);
-    fireHold("iDrive raised its radio page", now);
+    fireHold("iDrive raised its audio page", now);
     return true;
 }
 
