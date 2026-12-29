@@ -135,20 +135,19 @@ func TestCheck(t *testing.T) {
 	f := newFake(t, "linux")
 	for _, c := range []struct {
 		current string
-		pre     bool
 		want    string
 	}{
-		{"1.0.0", false, "1.2.0"},
-		{"v1.0.0", false, "1.2.0"},
-		{"1.0.0", true, "1.3.0-beta.2"},
-		{"1.2.0", false, ""},
-		{"1.2.0-beta.1", false, "1.2.0"},
-		{"1.3.0", true, ""},
-		{"2.0.0", true, ""},
-		{"0.0.0-dev", true, ""},
-		{"garbage", true, ""},
+		{"1.0.0", "1.3.0-beta.2"},
+		{"v1.0.0", "1.3.0-beta.2"},
+		{"1.2.0", "1.3.0-beta.2"},
+		{"1.3.0-beta.1", "1.3.0-beta.2"},
+		{"1.3.0-beta.2", ""},
+		{"1.3.0", ""},
+		{"2.0.0", ""},
+		{"0.0.0-dev", ""},
+		{"garbage", ""},
 	} {
-		got, err := f.updater(t, c.current, srv).Check(ctx, c.pre)
+		got, err := f.updater(t, c.current, srv).Check(ctx)
 		if err != nil || got.Version != c.want || got.Available != (c.want != "") {
 			t.Errorf("%+v: %+v %v", c, got, err)
 		}
@@ -157,21 +156,26 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%+v", got)
 		}
 	}
+	// The final version comes before its test versions.
+	addApp(srv, "1.3.0", false, []byte("a"), priv, nil)
+	if got, err := f.updater(t, "1.3.0-beta.2", srv).Check(ctx); err != nil || got.Version != "1.3.0" || got.Prerelease {
+		t.Error(got, err)
+	}
 	// Without a key Check works and Install does not.
 	u := newUpdater("1.0.0", nil, "", srv.Transport, f.system)
-	if got, err := u.Check(ctx, false); err != nil || !got.Available {
+	if got, err := u.Check(ctx); err != nil || !got.Available {
 		t.Fatal(got, err)
 	}
 	code(t, u.Install(ctx, api.Reporter{}), api.ErrSignature)
 
 	srv.Stop()
-	_, err := f.updater(t, "1.0.0", srv).Check(ctx, false)
+	_, err := f.updater(t, "1.0.0", srv).Check(ctx)
 	code(t, err, api.ErrOffline)
 }
 
 func install(t *testing.T, u *Updater) error {
 	t.Helper()
-	if got, err := u.Check(ctx, true); err != nil || !got.Available {
+	if got, err := u.Check(ctx); err != nil || !got.Available {
 		t.Fatal(got, err)
 	}
 	return u.Install(ctx, api.Reporter{})
@@ -190,7 +194,7 @@ func TestInstallReplacesAndCleansUp(t *testing.T) {
 			base := filepath.Base(f.target)
 			os.WriteFile(f.target+oldSuffix, []byte("older"), 0o600) // from an earlier update
 			var last api.Progress
-			if got, err := u.Check(ctx, false); err != nil || !got.Available {
+			if got, err := u.Check(ctx); err != nil || !got.Available {
 				t.Fatal(got, err)
 			}
 			if err := u.Install(ctx, api.Reporter{Progress: func(p api.Progress) { last = p }}); err != nil {
@@ -371,7 +375,7 @@ func TestInstallWithoutCheckOrCancelled(t *testing.T) {
 	f := newFake(t, "windows")
 	u := f.updater(t, "1.0.0", srv)
 	code(t, u.Install(ctx, api.Reporter{}), api.ErrInvalidInput)
-	if _, err := u.Check(ctx, false); err != nil {
+	if _, err := u.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
 	c, cancel := context.WithCancel(ctx)

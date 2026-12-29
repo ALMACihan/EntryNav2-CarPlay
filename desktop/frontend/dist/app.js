@@ -9,7 +9,6 @@ function start() {
   var app = window.go.main.App;
   window.runtime.EventsOn('progress', onProgress);
   window.runtime.EventsOn('log', onLog);
-  S.appPre = load('appPrerelease') === '1';
   render();
   app.Version().then(function (v) { S.version = String(v); render(); }, function () {});
   app.DefaultPassword().then(function (p) {
