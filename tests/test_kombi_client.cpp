@@ -342,6 +342,7 @@ TEST_CASE(aSilentClusterEndsEveryWait) {
         int fds[2];
         REQUIRE(pipe(fds) == 0);
         REQUIRE(write(fds[1], "x", 1) == 1);
+        ::usleep(200000);  // the connections above are counted by the cluster's own thread
         const int before = k.connections();
         ClusterLink link("127.0.0.1", k.port(), 3000);
         link.setInterruptFd(fds[0]);
