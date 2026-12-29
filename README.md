@@ -34,7 +34,7 @@ No MMI box and no extra screen. Runs alongside the car's own Bluetooth and [`Ent
 - **USB CarPlay:** works on the reference car, with the controller, steering wheel buttons and reversing camera.
 - **Displays:** supports `6.5"` (`800×480`), `8.8"` (`1280×480`), and `10.25"` (`1440×540`) EntryNav2 screens automatically.
 - **Wireless CarPlay:** built in, but still being tested. Needs a head unit with Wi-Fi.
-- **Wireless CarPlay dongles:** experimental support for 2-in-1 USB dongles, off by default. See [Experimental settings](#experimental-settings).
+- **Wireless CarPlay dongles:** experimental support for 2-in-1 USB dongles, off by default. Not every dongle works: see [Before you buy a dongle](#before-you-buy-a-dongle).
 - **Sound:** music and calls play through the car's own Bluetooth. CarPlay can also play directly on the car's speakers, which is experimental and off by default.
 - **Phone calls:** answer or decline with the iDrive controller or the telephone key on the steering wheel. With Bluetooth sound, iDrive's own call screen can show over CarPlay for a moment.
 - **Native controls:** the iDrive controller on F- and G-series, hard keys, touchscreen, and a short press on the steering wheel voice button for Siri.
@@ -67,10 +67,26 @@ Both are in the CarPlay menu and off by default. If CarPlay is running, it resta
 
 | Setting | What it does |
 |---|---|
-| **Wireless dongle** | For 2-in-1 wireless CarPlay USB dongles. Also turns on *USB cable instead of wireless* and *Car speakers*: a dongle sends calls and music through CarPlay only, so with Bluetooth sound a call can stay silent. If calls work over the car's Bluetooth with your dongle, you can untick *Car speakers* again. Screen, music and calls worked with one dongle in our F20; some dongles do not work yet ([#10](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/10)). Leave it off if you use a cable |
+| **Wireless dongle** | For 2-in-1 wireless CarPlay USB dongles. Also turns on *USB cable instead of wireless* and *Car speakers*: a dongle sends calls and music through CarPlay only, so with Bluetooth sound a call can stay silent. If calls work over the car's Bluetooth with your dongle, you can untick *Car speakers* again. Screen, music and calls worked with one dongle in our F20; [other models may not work](#before-you-buy-a-dongle). Leave it off if you use a cable |
 | **Car speakers** | Plays CarPlay sound directly on the car's speakers instead of over Bluetooth. No FSC code needed. Music and calls worked in our F20 with `v0.4.3`; other cars are still reporting ([#13](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/13), [#51](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/51)). If the car refuses, CarPlay goes back to Bluetooth by itself |
 
 Try these while parked first.
+
+### Before you buy a dongle
+
+A USB cable is the safest choice. Most wireless dongles have never been tried with this project, and some do not work, so we can't recommend a model.
+
+- **Buy a 2-in-1 wireless CarPlay dongle that you can return.** Some worked in our tests; others stayed on *Connecting to iPhone…*, even in the same car.
+- **Do not buy a USB Wi-Fi adapter.** It is not a CarPlay dongle and is not supported.
+- **Use `v0.4.4` or newer.** If music comes late, turn *Car speakers* off and use the car's Bluetooth for sound.
+
+**Check your head unit first.** On some older software no dongle can work, because the USB port cannot change its role. This was the case on `201705111141` and `201708081739`. With SSH open, this command only reads:
+
+```sh
+ssh root@169.254.1.0 'ls /sys/class/udc'
+```
+
+If `48890000.usb` is not in the list, do not buy a dongle. If it is, the port is fine, but the dongle itself may still not work.
 
 ## Screenshots
 
