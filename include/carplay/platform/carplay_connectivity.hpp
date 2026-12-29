@@ -277,6 +277,11 @@ public:
     uint64_t rejectedConcurrentAttempts() const { return rejected_concurrent_attempts_; }
     uint64_t failureTeardowns() const { return failure_teardowns_; }
     bool wiredGaveUp() const { return wired_gave_up_; }
+    /// The phone was ready for wireless CarPlay but the car's Wi-Fi did not carry it (no access
+    /// point, or the phone never got through). Stays until a session starts; attempts go on.
+    bool wirelessWifiFailed() const {
+        return wireless_wifi_failed_ && active_mode_ != kActiveWired;
+    }
     bool wiredTrustPromptActive() const { return wired_trust_prompt_active_; }
     unsigned wiredRetryAttempts() const { return wired_backoff_.attempts(); }
     unsigned wiredBusDropRetries() const { return wired_bus_backoff_.attempts(); }
@@ -507,6 +512,7 @@ private:
     void handleTimer(uint32_t timer_id);
 
     void teardownWirelessSession(const std::string& reason, bool is_failure);
+    void failWirelessWifi(const std::string& reason);
     void teardownWiredSession(const std::string& reason,
                               bool is_failure,
                               bool schedule_restart);
@@ -592,6 +598,7 @@ private:
     bool pending_wired_start_session_;
     bool wired_bridge_busy_;
     bool wired_gave_up_;
+    bool wireless_wifi_failed_;
     bool wired_permanent_giveup_;
     bool wired_trust_prompt_active_;
     WiredRetryBackoff wired_backoff_;

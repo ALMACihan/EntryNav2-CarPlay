@@ -108,6 +108,8 @@ TEXTS = {
     65: "Wireless dongle",
     66: "Car speakers",
     67: "Cluster navigation (experimental)",
+    68: "Apple CarPlay: Connection failed",
+    69: "Connection failed - use USB cable",
 }
 
 # Per-language overrides for iDrive OSD menus (falls back to English TEXTS for any omitted ID).
@@ -162,6 +164,8 @@ LANG_TEXTS = {
         65: "WLAN-Dongle",
         66: "Autolautsprecher",
         67: "Kombi-Navigation (experimentell)",
+        68: "Apple CarPlay: Verbindungsfehler",
+        69: "Verbindung fehlgeschlagen - USB-Kabel nutzen",
     },
     "it": {
         2: "Apple CarPlay: connessione...",
@@ -213,6 +217,8 @@ LANG_TEXTS = {
         65: "Adattatore wireless",
         66: "Altoparlanti auto",
         67: "Navigatore nel cruscotto",
+        68: "Apple CarPlay: connessione fallita",
+        69: "Connessione fallita - usa il cavo USB",
     },
     "tr": {
         2: "Apple CarPlay: Bağlanıyor...",
@@ -264,6 +270,8 @@ LANG_TEXTS = {
         65: "Kablosuz dongle",
         66: "Araç hoparlörleri",
         67: "Kadranda navigasyon (deneysel)",
+        68: "Apple CarPlay: Bağlantı başarısız",
+        69: "Bağlantı başarısız - USB kablo kullan",
     },
 }
 

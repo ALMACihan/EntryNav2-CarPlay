@@ -2097,9 +2097,9 @@ bool onStartRow(void*, const BmwParcelStorage&) {
             g_restart_after_stop = false;
             removeFile(std::string(g_data_dir) + "/bootguard");
             launchDaemonProcess();
-        } else if (d.is("usb_error")) {
+        } else if (d.is("usb_error") || d.is("wifi_error")) {
             g_restart_after_stop = true;
-            beginDaemonStop("usb_error restart");
+            beginDaemonStop(d.is("usb_error") ? "usb_error restart" : "wifi_error restart");
         }
         return true;
     } catch (...) {
@@ -3468,6 +3468,7 @@ void statusRun(void*) {
         const bool connected = d.is("connected");
         const bool trust_iphone = d.is("trust_iphone");
         const bool usb_error = d.is("usb_error");
+        const bool wifi_error = d.is("wifi_error");
         setConnectingSpinner(connecting && !connected);
         setHomeCarPlayBarVisible(connected);
         bool ddp_needs_reboot = false;
@@ -3488,8 +3489,11 @@ void statusRun(void*) {
                        ? rhmi::kTextConnecting
                        : (usb_error
                               ? rhmi::kTextUsbError
-                              : ((!connected && ddp_needs_reboot) ? rhmi::kTextRebootForBt
-                                                                  : rhmi::kTextDefault)));
+                              : (wifi_error
+                                     ? rhmi::kTextWifiError
+                                     : ((!connected && ddp_needs_reboot)
+                                            ? rhmi::kTextRebootForBt
+                                            : rhmi::kTextDefault))));
         if (want_text != g_shown_text) {
             updateTextModel(g_run_app, rhmi::kEntryTextModel, want_text);
             g_shown_text = want_text;
@@ -3520,8 +3524,10 @@ void statusRun(void*) {
                               ? rhmi::kTextRowConnecting
                               : (usb_error
                                      ? rhmi::kTextRowUsbError
-                                     : (ddp_needs_reboot ? rhmi::kTextRowRebootForBt
-                                                         : rhmi::kTextStart))));
+                                     : (wifi_error
+                                            ? rhmi::kTextRowWifiError
+                                            : (ddp_needs_reboot ? rhmi::kTextRowRebootForBt
+                                                                : rhmi::kTextStart)))));
         if (row != g_shown_row) {
             updateTextModel(g_run_app, rhmi::kStartRowModel, row);
             g_shown_row = row;

@@ -729,8 +729,8 @@ int main(int argc, char** argv) {
 
     if (!resolved_config.empty() && !carplay::platform::pathExists(resolved_config)) {
         CARPLAY_LOG_WARN("safe_mode",
-                         "carplayd: no config file at %s: defaults apply (USB cable and wireless "
-                         "are off unless the iDrive menu turned one on)",
+                         "carplayd: no config file at %s: defaults apply (the iDrive menu "
+                         "chooses USB cable or wireless)",
                          resolved_config.c_str());
     }
 
@@ -816,6 +816,13 @@ int main(int argc, char** argv) {
             cfg.connectivity_config.enable_wireless = false;
             CARPLAY_LOG_INFO("daemon", "USB flag %s present: forcing wired=1 wireless=0",
                              usb_flag.c_str());
+        } else if (!cfg.enable_wired && !cfg.enable_wireless) {
+            // Unticked says wireless. carplay.conf is installed with both at 0, and nobody should have
+            // to edit it over SSH.
+            cfg.enable_wireless = true;
+            cfg.connectivity_config.enable_wireless = true;
+            CARPLAY_LOG_INFO("daemon", "wireless CarPlay is on: \"USB cable instead of wireless\" is "
+                             "not ticked");
         }
     }
     // iDrive menu "Car speakers": CarPlay's own sound, played by the car itself.
