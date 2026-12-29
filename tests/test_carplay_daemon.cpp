@@ -6194,7 +6194,7 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         removeTempDir(dir);
     }
 
-    // Subcase E: pre-2019 firmware -> logs once, never calls getHmiProcUnit.
+    // Subcase E: 2018 firmware -> works too; voice_key_off leaves the key to iDrive.
     {
         const std::string dir = makeTempDir("hmi_voice_pre2019");
         const std::string state_file = dir + "/state";
@@ -6217,6 +6217,7 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         opts.voice_api = &vapi;
         set_api(&api, dir.c_str(), "test-voice-pre19", state_file.c_str(), &opts);
 
+        REQUIRE(plat::writeFileAtomic(dir + "/voice_key_off", NULL, 0U));
         int dummy = 0;
         void* app = info->create(&dummy, "EntryCarPlay", &dummy, &dummy);
         REQUIRE(app != NULL);
@@ -6228,12 +6229,12 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         venv.on_hmi_thread = false;
 
         CHECK_EQ(0, venv.get_proc_unit_calls);
-        const std::string log = readAppLogText(dir);
-        CHECK_EQ(static_cast<size_t>(1U), countText(log, "voice_key: pre-2019 firmware (20181115)"));
+        CHECK_EQ(static_cast<size_t>(1U),
+                 countText(readAppLogText(dir), "voice_key: switched off by hand (voice_key_off)"));
         info->destroy(app);
 
-        // #32: the driver may try it there, with a file.
-        REQUIRE(plat::writeFileAtomic(dir + "/voice_key_2018", NULL, 0U));
+        // #32: without that file it runs on software of 2018 as well.
+        REQUIRE(remove((dir + "/voice_key_off").c_str()) == 0);
         mock_env.posted_runnables.clear();
         app = info->create(&dummy, "EntryCarPlay", &dummy, &dummy);
         REQUIRE(app != NULL);

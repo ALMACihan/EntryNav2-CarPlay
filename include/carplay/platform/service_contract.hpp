@@ -42,9 +42,9 @@ static const char* const kSpeakersFlagName = "car_speakers";
 // The car did not give us its speakers, or the driver unticked them with a wireless dongle. Ticking
 // either setting again deletes it.
 static const char* const kSpeakersRefusedName = "car_speakers.refused";
-// By hand only: the wheel's voice key starts Siri alone on iDrive software of 2018 and older too. Not
-// tried in a car there; another project saw iDrive freeze at that key (#32).
-static const char* const kOldVoiceKeyName = "voice_key_2018";
+// By hand only: leaves the wheel's voice key to iDrive, should iDrive ever freeze at it. Another project
+// saw that on software 201811150004; here it worked on 201804191120 (#32).
+static const char* const kVoiceKeyOffName = "voice_key_off";
 static const char* const kKombiOffName = "kombi-off";
 static const char* const kKombiOff = "/var/local/data/CarPlay/kombi-off";
 static const char* const kHomeBarEnable = "/var/local/data/CarPlay/enable-home-bar";

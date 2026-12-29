@@ -2587,7 +2587,8 @@ void* voiceResolveSym(const char* name) {
 #endif
 }
 
-bool isFirmwareAfter2018() {
+/// Whether /etc/version looks like the software this was written for.
+bool isVoiceFirmwareKnown() {
     FILE* f = fopen(g_voice_version_file, "r");
     if (f == NULL) {
         appLog("voice_key: /etc/version unreadable; keeping iDrive voice listener");
@@ -2603,10 +2604,6 @@ bool isFirmwareAfter2018() {
     }
     if (digits < 8U) {
         appLog("voice_key: /etc/version invalid; keeping iDrive voice listener");
-        return false;
-    }
-    if (strncmp(buf, "20181115", 8U) <= 0) {
-        appLog("voice_key: pre-2019 firmware (%.8s); keeping iDrive voice listener", buf);
         return false;
     }
     return true;
@@ -2692,11 +2689,12 @@ void initVoiceListenerApi() {
     if (g_fw_injected && g_voice_resolve_sym == NULL) {
         return;
     }
-    if (!isFirmwareAfter2018()) {
-        if (!pathExists(dataPath(contract::kOldVoiceKeyName))) {
-            return;
-        }
-        appLog("voice_key: tried on this firmware as well (%s)", contract::kOldVoiceKeyName);
+    if (pathExists(dataPath(contract::kVoiceKeyOffName))) {
+        appLog("voice_key: switched off by hand (%s)", contract::kVoiceKeyOffName);
+        return;
+    }
+    if (!isVoiceFirmwareKnown()) {
+        return;
     }
     void* s_pu = voiceResolveSym("_Z14getHmiProcUnitv");
     void* s_eg = voiceResolveSym("_ZN22CHmiMFLControllerEvent10EVENTGROUPE");
