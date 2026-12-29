@@ -61,7 +61,7 @@ This document describes how `CarPlayDaemon` orchestrates the Phase 4 wireless an
 
 ## Safe Configuration Defaults & CLI Switches
 
-Both transports default to **disabled** (`false`) in `CarPlayDaemonConfig` and `CarPlayConnectivityConfig`:
+Both transports default to **disabled** (`false`) in `CarPlayDaemonConfig` and `CarPlayConnectivityConfig`. At start `carplayd` goes by the iDrive menu: *USB cable instead of wireless* ticked is USB only. Not ticked, `carplay.conf` counts, and when it has `wireless=0` and `wired=0`, as installed, wireless is switched on. `--wired`, `--wireless` and their `--no-` forms override all of this.
 
 | Setting / CLI Flag | Default | Purpose / Safe-Default Rationale |
 | --- | --- | --- |

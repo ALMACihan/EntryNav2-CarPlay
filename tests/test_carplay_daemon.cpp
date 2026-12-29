@@ -2352,6 +2352,7 @@ TEST_CASE(testHmiPluginStopEscalationAndPidGuard) {
             const char* dargv[] = {
                 carplayd_bin.c_str(),
                 "--no-ilm-size",
+                "--no-wireless",  // no connection at all: this machine has no MFi chip
                 "--no-video",
                 "--no-audio",
                 "--no-input",

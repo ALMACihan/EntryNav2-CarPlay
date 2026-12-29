@@ -354,8 +354,10 @@ TEST_CASE(compatAllPassWithFakeOps) {
     CHECK(formatted.find("@ok|alps|") != std::string::npos);
     CHECK(formatted.find("@ok|data_dir|") != std::string::npos);
     CHECK(formatted.find("@ok|state_dir|") != std::string::npos);
-    CHECK(formatted.find("@info|mfi|") != std::string::npos);
-    CHECK(!ops.mfi_query_called);
+    // Neither carplay.conf nor the menu says USB, so this unit will run wireless, which needs the chip.
+    CHECK(formatted.find("@ok|mfi|") != std::string::npos);
+    CHECK(ops.mfi_query_called);
+    CHECK(!ops.mfi_read_requested);
 }
 
 TEST_CASE(compatWarnsWhenIdriveLoadsNoAddedApps) {
@@ -921,7 +923,8 @@ TEST_CASE(compatDaemonBinaryCliSmoke) {
     CHECK(rep.text.find("@ok|data_dir|") != std::string::npos);
     CHECK(rep.text.find("@ok|state_dir|") != std::string::npos);
     CHECK(rep.text.find("|libxsvideo|") != std::string::npos);
-    CHECK(rep.text.find("@info|mfi|") != std::string::npos);
+    CHECK(rep.text.find("@info|mfi_default|") != std::string::npos);
+    CHECK(rep.text.find("|mfi|") != std::string::npos);
 
     // Passing --mfi-i2c /dev/null triggers @block|mfi| (not a character I2C device; no bus transaction)
     args.push_back("--mfi-i2c");
@@ -959,10 +962,12 @@ TEST_CASE(compatMfiConfiguredAndOptInReadStates) {
         CHECK_EQ(static_cast<int>(plat::kCompatLineOk), static_cast<int>(mfi->level));
     }
 
-    // 1b. Not configured: wireless gets the default coprocessor like wired, an empty value opts out
-    for (int i = 0; i < 3; ++i) {
-        const char* const bodies[] = {"wired=1\n", "wireless=1\n", "wireless=1\nmfi_i2c=\n"};
-        const bool expect_default = i < 2;
+    // 1b. Not configured: wireless, also when only the menu switches it on, gets the default coprocessor
+    // like wired; an empty value opts out
+    for (int i = 0; i < 4; ++i) {
+        const char* const bodies[] = {"wired=1\n", "wireless=1\n", "wireless=0\nwired=0\n",
+                                      "wireless=1\nmfi_i2c=\n"};
+        const bool expect_default = i < 3;
         const std::string body(bodies[i]);
         const std::string path = plat::joinPath(dir, "default.conf");
         REQUIRE(plat::writeFileAtomic(path, reinterpret_cast<const uint8_t*>(body.data()), body.size()));

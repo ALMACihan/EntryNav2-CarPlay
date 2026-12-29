@@ -1037,7 +1037,7 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
             }
         } else {
             report.add(kCompatLineInfo, "config",
-                       config.config_file + " absent (safe defaults: wireless=0, wired=0)");
+                       config.config_file + " absent (the iDrive menu chooses USB or wireless)");
         }
     }
 
@@ -1445,9 +1445,9 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
         if (!config.has_mfi_i2c_override && file_cfg.loaded_from_file) {
             mfi_cfg = file_cfg.mfi_i2c_config;
         }
-        // carplayd enables the default coprocessor for wired and wireless CarPlay unless mfi_i2c is set.
+        // carplayd uses the default coprocessor unless mfi_i2c is set: one of the two connections is
+        // always on, wireless when neither carplay.conf nor the menu says USB.
         if (!mfi_cfg.enabled && !config.has_mfi_i2c_override && !file_cfg.mfi_i2c_set &&
-            (usb_mode || file_cfg.wired || file_cfg.wireless) &&
             parseMfiI2cSpec(kDefaultMfiI2cSpec, mfi_cfg, NULL)) {
             report.add(kCompatLineInfo, "mfi_default",
                        std::string("mfi_i2c not set, carplayd uses ") + kDefaultMfiI2cSpec +
