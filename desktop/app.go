@@ -221,9 +221,9 @@ func (a *App) SaveLogs() (string, error) {
 	return path, nil
 }
 
-// CheckAppUpdate looks for a newer version of this app.
-func (a *App) CheckAppUpdate(includePrerelease bool) (api.AppUpdate, error) {
-	u, err := a.updater.Check(a.ctx, includePrerelease)
+// CheckAppUpdate looks for a newer version of this app, test versions included.
+func (a *App) CheckAppUpdate() (api.AppUpdate, error) {
+	u, err := a.updater.Check(a.ctx)
 	return u, coded(err)
 }
 
