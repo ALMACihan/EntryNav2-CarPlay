@@ -88,7 +88,7 @@ Not sure your car has the right head unit? See **[Is my car supported?](docs/COM
 2. **Install** it over SSH with the [steps below](#installation). Park the car and keep the ignition on.
 3. **For sound:** pair the iPhone with the car's Bluetooth.
 4. **For USB:** open **Media → Apple CarPlay**, turn on *USB cable instead of wireless*, and plug in the iPhone.<br>
-   **For wireless:** leave that option off and connect the iPhone to the car's Bluetooth. Up to `v0.4.5-beta.1` you also have to change `wireless=0` to `wireless=1` in `/var/local/data/CarPlay/carplay.conf`.
+   **For wireless:** leave that option off and connect the iPhone to the car's Bluetooth. Up to `v0.4.5-beta.1` you also have to change `wireless=0` to `wireless=1` in `/var/local/data/CarPlay/carplay.conf`. If the menu shows *Connection failed - use USB cable*, the car's Wi-Fi is probably missing or too weak: use the cable.
 5. Select **Start Apple CarPlay**.
 
 More settings are in [docs/CONNECTIVITY.md](docs/CONNECTIVITY.md).

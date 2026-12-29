@@ -61,7 +61,9 @@ This document describes how `CarPlayDaemon` orchestrates the Phase 4 wireless an
 
 ## Safe Configuration Defaults & CLI Switches
 
-Both transports default to **disabled** (`false`) in `CarPlayDaemonConfig` and `CarPlayConnectivityConfig`. At start `carplayd` goes by the iDrive menu: *USB cable instead of wireless* ticked is USB only. Not ticked, `carplay.conf` counts, and when it has `wireless=0` and `wired=0`, as installed, wireless is switched on. `--wired`, `--wireless` and their `--no-` forms override all of this.
+Both transports default to **disabled** (`false`) in `CarPlayDaemonConfig` and `CarPlayConnectivityConfig`. At start `carplayd` goes by the iDrive menu: *USB cable instead of wireless* ticked is USB only. Not ticked, `carplay.conf` counts, and when it has `wireless=0` and `wired=0`, as installed, wireless is switched on. `--wired`, `--wireless` and their `--no-` forms override all of this. The same rule applies when `entry-carplay.service` was enabled by hand: without a chosen cable, wireless is then on from boot.
+
+When the iPhone is ready for wireless CarPlay but the car's Wi-Fi cannot carry it (no Wi-Fi in the car, no antenna, or the iPhone never gets through), the menu shows *Connection failed - use USB cable*. `carplayd` keeps accepting new attempts, and the message goes away when a session starts. Selecting that row restarts CarPlay.
 
 | Setting / CLI Flag | Default | Purpose / Safe-Default Rationale |
 | --- | --- | --- |

@@ -3772,8 +3772,27 @@ TEST_CASE(pluginShowsDdpRebootPromptWhenMarkerPresent) {
     CHECK(saw_entry_trust);
     CHECK(saw_row_trust);
 
-    // Pressing the Start/Error row while in "usb_error" must stop and relaunch CarPlay.
-    {
+    // "wifi_error": the menu says that the connection failed and names the cable.
+    char wifi_state[64];
+    snprintf(wifi_state, sizeof(wifi_state), "wifi_error %d 0\n", static_cast<int>(getpid()));
+    REQUIRE(plat::writeFileAtomic(
+        state_file, reinterpret_cast<const uint8_t*>(wifi_state), strlen(wifi_state)));
+    mock_env.updated_text_models.clear();
+    invokeRunnableObj(mock_env.posted_runnables[1]);
+    bool saw_entry_wifi = false;
+    bool saw_row_wifi = false;
+    for (size_t i = 0U; i < mock_env.updated_text_models.size(); ++i) {
+        saw_entry_wifi = saw_entry_wifi ||
+                         mock_env.updated_text_models[i] == plat::rhmi::kTextWifiError;
+        saw_row_wifi = saw_row_wifi ||
+                       mock_env.updated_text_models[i] == plat::rhmi::kTextRowWifiError;
+    }
+    CHECK(saw_entry_wifi);
+    CHECK(saw_row_wifi);
+
+    // Pressing the Start/Error row while in "usb_error" or "wifi_error" must stop and relaunch CarPlay.
+    static const char* const kRestartStates[] = {"usb_error", "wifi_error"};
+    for (size_t n = 0U; n < 2U; ++n) {
         const std::string self_exe = g_argv0_exe;
         plat::EntryCarPlayTestOptions restart_opts = opts;
         restart_opts.service_bin = self_exe.c_str();
@@ -3804,16 +3823,16 @@ TEST_CASE(pluginShowsDdpRebootPromptWhenMarkerPresent) {
         REQUIRE(mock_env.posted_runnables.size() == 2U);
         void* status_run = mock_env.posted_runnables[1];
 
-        // 1. Start mock daemon (--service), then write "usb_error <pid> 0"
+        // 1. Start mock daemon (--service), then write "<error> <pid> 0"
         CHECK(mock_env.invokeAction(plat::rhmi::kActStart));
         const pid_t pid1 = waitForMockPidInLog(service_log, 0, 2000);
         REQUIRE(pid1 > 1);
-        snprintf(usb_err_state, sizeof(usb_err_state), "usb_error %d 0\n",
+        snprintf(usb_err_state, sizeof(usb_err_state), "%s %d 0\n", kRestartStates[n],
                  static_cast<int>(pid1));
         REQUIRE(plat::writeFileAtomic(
             state_file, reinterpret_cast<const uint8_t*>(usb_err_state), strlen(usb_err_state)));
 
-        // 2. Click Start row while in usb_error -> initiates stop, then relaunches once stopped.
+        // 2. Click Start row in that state -> initiates stop, then relaunches once stopped.
         CHECK(mock_env.invokeAction(plat::rhmi::kActStart));
         CHECK(plat::pathExists(stop_file));
         sleepMs(55);
