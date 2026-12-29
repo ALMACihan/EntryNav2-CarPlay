@@ -5276,6 +5276,7 @@ struct MockVoiceEnv {
     int a4a_dummy;
     int a4a_dummy2;  // the session iDrive makes in place of the first
     std::vector<VoiceCallRecord> calls;
+    int speech_starts;  // times BMW's voice dialog was started
     // IDevCarFES, which holds the driving mode popup setting.
     bool fes_present;
     bool fes_popup_on;
@@ -5312,6 +5313,7 @@ struct MockVoiceEnv {
           speech_dummy(1),
           a4a_dummy(2),
           a4a_dummy2(3),
+          speech_starts(0),
           fes_present(false),
           fes_popup_on(false),
           fes_req_calls(0),
@@ -5509,7 +5511,15 @@ void checkVoiceCalls(MockVoiceEnv& venv, bool attach) {
     venv.calls.clear();
 }
 
-void mockSpeechOnMfl() {}
+// iDrive's voice dialog: like iDrive's own, it only counts a short release of the voice key.
+void mockSpeechOnMfl(void* self, const void* event) {
+    const char* const e = static_cast<const char*>(event);
+    uint32_t key = 0U;
+    memcpy(&key, e + 0x18, sizeof(key));
+    if (self == g_mock_voice->speech_inst && key == 0x3aU && e[0x1c] == 0 && e[0x24] == 0) {
+        ++g_mock_voice->speech_starts;
+    }
+}
 void mockA4AOnMfl() {}
 
 void* mockResolveVoiceSym(const char* name) {
@@ -5533,7 +5543,7 @@ void* mockResolveVoiceSym(const char* name) {
             return NULL;
         }
         void* p = NULL;
-        void (*fn)() = &mockSpeechOnMfl;
+        void (*fn)(void*, const void*) = &mockSpeechOnMfl;
         memcpy(&p, &fn, sizeof(p));
         return p;
     }
@@ -5722,8 +5732,23 @@ TEST_CASE(hmiVoiceListenersChangeOnlyInsideAVoiceKeyPress) {
     voiceKeyPress(venv);
     checkVoiceCalls(venv, false);
     wheelKeyEvent(venv, 0x3aU, false, false);
+    CHECK_EQ(0, venv.speech_starts);  // a short press is Siri's alone
     voiceKeyPress(venv);
     CHECK(venv.calls.empty());
+    // A long press starts BMW's assistant, once, when the key is let go.
+    wheelKeyEvent(venv, 0x3aU, true, true);
+    CHECK_EQ(0, venv.speech_starts);
+    wheelKeyEvent(venv, 0x3bU, false, true);  // another key
+    CHECK_EQ(0, venv.speech_starts);
+    wheelKeyEvent(venv, 0x3aU, false, true);
+    CHECK_EQ(1, venv.speech_starts);
+    CHECK(venv.calls.empty());
+    // Not with an object that iDrive has replaced or removed since.
+    void* const speech_was = venv.speech_inst;
+    venv.speech_inst = NULL;
+    wheelKeyEvent(venv, 0x3aU, false, true);
+    venv.speech_inst = speech_was;
+    CHECK_EQ(1, venv.speech_starts);
 
     // 2. A driving mode change with its popup leaves iDrive's listeners alone (2026-12-23 restart).
     sendCds(mock_env, 6, "{\"mode\":3}");  // baseline
@@ -5757,6 +5782,8 @@ TEST_CASE(hmiVoiceListenersChangeOnlyInsideAVoiceKeyPress) {
         CHECK(venv.calls.empty());
         voiceKeyPress(venv);
         checkVoiceCalls(venv, true);
+        wheelKeyEvent(venv, 0x3aU, false, true);  // not over CarPlay: iDrive gets the key itself
+        CHECK_EQ(1, venv.speech_starts);
 
         if (way == 0) {
             mockParcelCtorBool(&p_true, true);

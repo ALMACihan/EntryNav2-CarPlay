@@ -774,7 +774,7 @@ void EvoInputBridge::handleMflPtt(bool pressed) {
     mfl_ptt_down_ = false;
     const uint64_t held = now_ms_() - mfl_ptt_down_ms_;
     if (held >= kPttLongPressMs) {
-        logKey("wheel VOICE", "dropped: long press, left to iDrive");
+        logKey("wheel VOICE", "long press: left to BMW's assistant");
         return;
     }
     const bool sent = server_.requestSiri();

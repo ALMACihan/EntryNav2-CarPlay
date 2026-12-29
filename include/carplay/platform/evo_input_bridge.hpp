@@ -126,7 +126,7 @@ public:
     uint64_t siriRequestsSent() const { return siri_requests_sent_; }
 
     // Steering wheel voice key: a short press (released before kPttLongPressMs) starts Siri on its
-    // release; a longer hold is left to iDrive (BMW's own long-press use), as factory CarPlay does.
+    // release; a longer hold starts BMW's assistant (startIdriveVoice in entry_carplay_app.cpp).
     static const uint32_t kPttLongPressMs = 750U;
     static const uint32_t kSkipLongPressMs = 1000U;
     // A controller tilt reaches the iPhone as a nudge: the axis at its end for kNudgeMs, then back
