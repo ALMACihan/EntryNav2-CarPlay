@@ -46,7 +46,9 @@ static const char kAlpsDbusSppInterface[] = "org.alps.evo.SPP";
 static const char kAlpsDbusDmInterface[] = "org.alps.evo.DM";
 static const uint16_t kAlpsConfigDataInterface = 0x6203U;
 static const uint64_t kAlpsDmFunctionSpp = 1ULL;
-static const size_t kAlpsMaxDataReqBytes = 1024U;
+// `libevo_btappl.so` `sppSendData` (build 202207190806) refuses more than 667 bytes with DataCfm
+// status 3: the MFi certificate, sent in 1024-byte pieces, ended the first wireless handshake in a car.
+static const size_t kAlpsMaxDataReqBytes = 512U;
 
 /// Verified (EntryNav2-Android-Auto-0.12.0/platform/alps_spp.hpp):
 /// `libevo_btappl.so` `gen_GetConfig` only indexes slot 0 and slot 1; slots 2..5

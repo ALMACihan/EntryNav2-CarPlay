@@ -1793,7 +1793,7 @@ TEST_CASE(dbusAlpsSppLinkWithFakeDbusTable) {
     FakeDbusWorld::instance().pushSignal(fc_resume);
 
     int tx_reqs = 0;
-    for (int i = 0; i < 60 && tx_reqs < 2; ++i) {
+    for (int i = 0; i < 60 && tx_reqs < 3; ++i) {
         {
             LockGuard g(FakeDbusWorld::instance().mu);
             tx_reqs = FakeDbusWorld::instance().data_req_count;
@@ -1802,9 +1802,11 @@ TEST_CASE(dbusAlpsSppLinkWithFakeDbusTable) {
     }
     {
         LockGuard g(FakeDbusWorld::instance().mu);
-        REQUIRE(FakeDbusWorld::instance().sent_data_reqs.size() == 2U);
-        CHECK_EQ(static_cast<size_t>(1024U), FakeDbusWorld::instance().sent_data_reqs[0].size());
-        CHECK_EQ(static_cast<size_t>(476U), FakeDbusWorld::instance().sent_data_reqs[1].size());
+        // The car refuses more than 667 bytes at once.
+        REQUIRE(FakeDbusWorld::instance().sent_data_reqs.size() == 3U);
+        CHECK_EQ(static_cast<size_t>(512U), FakeDbusWorld::instance().sent_data_reqs[0].size());
+        CHECK_EQ(static_cast<size_t>(512U), FakeDbusWorld::instance().sent_data_reqs[1].size());
+        CHECK_EQ(static_cast<size_t>(476U), FakeDbusWorld::instance().sent_data_reqs[2].size());
     }
 
     // Remote disconnect
