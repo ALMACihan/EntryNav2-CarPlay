@@ -12,15 +12,14 @@ Environment=XDG_RUNTIME_DIR=/run/system/0
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=LD_LIBRARY_PATH=/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib
 Environment=HOME=/tmp
-ExecStart=/opt/carplay/carplayd --service --config /var/local/data/CarPlay/carplay.conf
-# USB configuration hold flag (udev override rule); carplayd removes it on a clean exit, this
-# covers a crash. Leading '-' = ignore failure.
-ExecStopPost=-/bin/rm -f /run/entry-carplayd-usbcfg-hold
-# alpha.10 USB ownership flag (new Apple USB nodes 0600 root:root while it exists).
-ExecStopPost=-/bin/rm -f /run/entry-carplayd-usbown
-# Wired CarPlay ip6tables ACCEPT hole (ENTRYCARPLAY_IN/OUT chains on carplay0 only); carplayd
-# removes it on a clean exit, this covers a crash. Bounded, never touches BMW chains/policies.
-ExecStopPost=-/opt/carplay/carplayd --firewall-cleanup --config /var/local/data/CarPlay/carplay.conf
+# Enabled by install.sh. Where iDrive can show the CarPlay menu, the menu starts CarPlay and this ends
+# at once; where it cannot (#58, #97, #110), CarPlay starts here.
+ExecStart=/opt/carplay/carplayd --service --without-menu --config /var/local/data/CarPlay/carplay.conf
+# After a crash: the USB configuration hold flag (udev override rule), the USB ownership flag (new
+# Apple USB nodes 0600 root:root while it exists) and the ip6tables ACCEPT hole (ENTRYCARPLAY_IN/OUT
+# chains; bounded, never touches BMW chains/policies). carplayd removes them itself on a clean exit.
+# Not when the menu starts CarPlay: they would be those of a running CarPlay. '-' = ignore failure.
+ExecStopPost=-/bin/sh -c '[ -e /run/entry-carplayd-menu-starts ] || { rm -f /run/entry-carplayd-usbcfg-hold /run/entry-carplayd-usbown; /opt/carplay/carplayd --firewall-cleanup --config /var/local/data/CarPlay/carplay.conf; }'
 Restart=on-failure
 RestartSec=5
 StartLimitInterval=120

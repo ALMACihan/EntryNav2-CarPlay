@@ -704,6 +704,24 @@ IdriveAppSystem idriveAppSystem(const std::string& proc_root) {
     return kIdriveAppsUnknown;
 }
 
+bool otherProcessRunning(const char* name, const std::string& proc_root) {
+#ifndef _WIN32
+    std::ostringstream self;
+    self << ::getpid();
+    std::vector<std::string> pids;
+    numberedEntries(proc_root, pids);
+    for (size_t i = 0; i < pids.size(); ++i) {
+        if (pids[i] != self.str() && readComm(joinPath(proc_root, pids[i])) == name) {
+            return true;
+        }
+    }
+#else
+    (void)name;
+    (void)proc_root;
+#endif
+    return false;
+}
+
 IdriveAppSystem PosixCompatSystemOps::queryIdriveApps() { return idriveAppSystem(); }
 
 bool PosixCompatSystemOps::isExecutableFile(const std::string& path) {
@@ -1168,7 +1186,8 @@ CompatReport runCompatChecks(const CompatCheckConfig& config, CompatSystemOps* o
         case kIdriveAppsOff:
             report.add(kCompatLineWarn, "idrive_apps",
                        "iDrive's app system is off in this unit's coding: the CarPlay menu will "
-                       "probably not appear in iDrive");
+                       "probably not appear in iDrive. CarPlay then starts by itself, for the "
+                       "iPhone on the USB cable");
             break;
         default:
             report.add(kCompatLineInfo, "idrive_apps",

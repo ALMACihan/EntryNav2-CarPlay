@@ -29,6 +29,7 @@
 #include "carplay/platform/kept_log.hpp"
 #include "carplay/platform/log.hpp"
 #include "carplay/platform/log_copy.hpp"
+#include "carplay/platform/menu_gate.hpp"
 #include "carplay/platform/net_compat.hpp"
 #include "carplay/platform/role_swap.hpp"
 #include "carplay/platform/usb_config_hold.hpp"
@@ -297,6 +298,8 @@ void printUsage(const char* argv0) {
         "                         with alsa: on a failing open by the sound library itself\n"
         "  --firewall-cleanup     Remove the wired CarPlay ip6tables/iptables ACCEPT hole (ENTRYCARPLAY_IN/OUT) and exit\n"
         "  --service              Supervisor compatibility flag (default mode)\n"
+        "  --without-menu         Start only where iDrive cannot show the CarPlay menu; otherwise the\n"
+        "                         menu starts CarPlay, and this ends at once\n"
         "  --version              Show version information and exit\n"
         "  --help                 Show this help message and exit\n",
         argv0,
@@ -313,6 +316,7 @@ struct CliOverrides {
     bool compat_mode;
     bool compat_mfi_read;
     bool service_mode;
+    bool without_menu;
     bool has_port;
     uint16_t port;
     bool has_data_dir;
@@ -358,6 +362,7 @@ struct CliOverrides {
           compat_mode(false),
           compat_mfi_read(false),
           service_mode(false),
+          without_menu(false),
           has_port(false),
           port(7000U),
           has_data_dir(false),
@@ -468,6 +473,8 @@ int main(int argc, char** argv) {
         } else if (strcmp(arg, "--service") == 0) {
             // Accepted for supervisor invocation (`carplayd --service`).
             cli.service_mode = true;
+        } else if (strcmp(arg, "--without-menu") == 0) {
+            cli.without_menu = true;
         } else if (strcmp(arg, "--port") == 0 && val != NULL) {
             unsigned long p = 0;
             if (!parseUint(val, 65535UL, p)) {
@@ -659,6 +666,19 @@ int main(int argc, char** argv) {
         return report.exitCode();
     }
 
+    // Before the log is opened: where the menu starts CarPlay, its log is not ours to rotate.
+    if (cli.without_menu) {
+        // The service cleans up after carplayd (ExecStopPost). When it only looked for the menu, that
+        // would take the flags and firewall rules away from the CarPlay the menu has started.
+        const std::string left = carplay::platform::joinPath(
+            cli.has_runtime_dir ? cli.runtime_dir : std::string("/run"), "entry-carplayd-menu-starts");
+        if (!carplay::platform::waitForMissingMenu()) {
+            carplay::platform::writeFileAtomic(left, reinterpret_cast<const uint8_t*>("1\n"), 2U);
+            return 0;
+        }
+        carplay::platform::removeFile(left);
+    }
+
 #ifndef _WIN32
     // Redirect stdout/stderr to carplayd.log (when keep_logs/maintenance is present)
     // or /tmp/entry-carplay-service.log when launched by systemd (--service) without
@@ -816,6 +836,11 @@ int main(int argc, char** argv) {
             cfg.connectivity_config.enable_wireless = false;
             CARPLAY_LOG_INFO("daemon", "USB flag %s present: forcing wired=1 wireless=0",
                              usb_flag.c_str());
+        } else if (!cfg.enable_wired && !cfg.enable_wireless && cli.without_menu) {
+            cfg.enable_wired = true;
+            cfg.connectivity_config.enable_wired = true;
+            CARPLAY_LOG_INFO("daemon", "iDrive shows no CarPlay menu here: started by the service, "
+                             "for the USB cable");
         } else if (!cfg.enable_wired && !cfg.enable_wireless) {
             // Unticked says wireless. carplay.conf is installed with both at 0, and nobody should have
             // to edit it over SSH.
@@ -927,6 +952,7 @@ int main(int argc, char** argv) {
     signal(SIGINT, &onSignal);
     signal(SIGTERM, &onSignal);
 
+    cfg.knob_config.follow_gear = cli.without_menu;
     cfg.stop_flag = &g_stop_requested;
     if (cfg.tick_interval_ms <= 0) {
         cfg.tick_interval_ms = 100;  // the tick is what observes stop_flag

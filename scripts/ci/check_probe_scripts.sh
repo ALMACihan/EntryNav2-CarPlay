@@ -590,6 +590,10 @@ sh scripts/deploy/install.sh --root "$FAKE_ROOT" --stage "$STAGE_DIR" --with-sys
 [ -f "$FAKE_ROOT/opt/carplay/.installed-by-entrycarplay" ]
 [ -f "$FAKE_ROOT/opt/hmi/data/ro/Plugins/EntryCarPlay/EntryCarPlay.manifest" ]
 [ -f "$FAKE_ROOT/etc/systemd/system/entry-carplay.service" ]
+# The service starts with the car, for units whose iDrive cannot show the menu (#110).
+WANTS_LINK="$FAKE_ROOT/etc/systemd/system/multi-user.target.wants/entry-carplay.service"
+[ "$(readlink "$WANTS_LINK")" = "../entry-carplay.service" ]
+grep -q -- ' --without-menu ' "$FAKE_ROOT/etc/systemd/system/entry-carplay.service"
 [ -f "$FAKE_ROOT/var/local/data/CarPlay/.install-backup/manifest.txt" ]
 [ -f "$FAKE_ROOT/var/local/data/CarPlay/.install-backup/uninstall.sh" ]
 grep -q '^wireless=0$' "$FAKE_ROOT/var/local/data/CarPlay/carplay.conf"
@@ -686,6 +690,7 @@ sh "$FAKE_ROOT/var/local/data/CarPlay/.install-backup/uninstall.sh" --root "$FAK
 # entry-carplay.service is a name only this project uses: a copy found before the install is a
 # leftover of ours, so it is removed with the rest instead of being put back.
 [ ! -e "$FAKE_ROOT/etc/systemd/system/entry-carplay.service" ]
+[ ! -L "$WANTS_LINK" ]
 [ "$(sha256sum "$FAKE_ROOT/opt/hmi/data/ro/Plugins/ExistingBmwPlugin/plugin.xml" | awk '{print $1}')" = "$ORIG_PLUG_HASH" ]
 [ ! -e "$HOLD_RULE" ]
 [ "$(sha256sum "$FAKE_ROOT/etc/udev/rules.d/99-ipod.rules" | awk '{print $1}')" = "$ORIG_IPOD_HASH" ]
@@ -773,7 +778,7 @@ sh scripts/deploy/install.sh --root "$HALF_ROOT" --stage "$STAGE_DIR" --with-sys
 BARE_ROOT="$TMP_BASE/bare_root"
 mkdir -p "$BARE_ROOT/etc/systemd/system/multi-user.target.wants" "$BARE_ROOT/opt/hmi/data/ro/Plugins"
 sh scripts/deploy/install.sh --root "$BARE_ROOT" --stage "$STAGE_DIR" --with-systemd >/dev/null
-ln -s ../entry-carplay.service "$BARE_ROOT/etc/systemd/system/multi-user.target.wants/entry-carplay.service"
+[ -L "$BARE_ROOT/etc/systemd/system/multi-user.target.wants/entry-carplay.service" ]
 printf 'OTHER\n' > "$BARE_ROOT/etc/systemd/system/other.service"
 rm -rf "$BARE_ROOT/var/local/data/CarPlay/.install-backup"
 sh scripts/deploy/uninstall.sh --root "$BARE_ROOT" >/dev/null
@@ -801,7 +806,27 @@ sh "$FAKE_ROOT/var/local/data/CarPlay/.install-backup/uninstall.sh" --root "$FAK
 # 4g. Visit 7 wired firewall hole: the unit cleans up after a crash (ExecStopPost), and
 #     uninstall.sh removes only ENTRYCARPLAY_IN/OUT (+ their INPUT/OUTPUT jumps) via a fake
 #     ip6tables that models the filter table in a state file. BMW rules/policies stay identical.
-grep -q '^ExecStopPost=-/opt/carplay/carplayd --firewall-cleanup' scripts/deploy/entry-carplay.service
+# Not after the service only found that the menu starts CarPlay: that CarPlay may be running.
+STOP_DIR="$TMP_BASE/stop_post"
+mkdir -p "$STOP_DIR/run"
+printf '#!/bin/sh\necho "$1" >> "%s/calls"\n' "$STOP_DIR" > "$STOP_DIR/carplayd"
+chmod 0755 "$STOP_DIR/carplayd"
+[ "$(grep -c '^ExecStopPost=' scripts/deploy/entry-carplay.service)" -eq 1 ]
+sed -n "s|^ExecStopPost=-/bin/sh -c '\(.*\)'\$|\1|p" scripts/deploy/entry-carplay.service |
+    sed "s|/run/|$STOP_DIR/run/|g; s|/opt/carplay/carplayd|$STOP_DIR/carplayd|g" > "$STOP_DIR/stop.sh"
+[ -s "$STOP_DIR/stop.sh" ]
+: > "$STOP_DIR/run/entry-carplayd-usbcfg-hold"
+: > "$STOP_DIR/run/entry-carplayd-usbown"
+: > "$STOP_DIR/run/entry-carplayd-menu-starts"
+sh "$STOP_DIR/stop.sh"
+[ -e "$STOP_DIR/run/entry-carplayd-usbcfg-hold" ]
+[ -e "$STOP_DIR/run/entry-carplayd-usbown" ]
+[ ! -e "$STOP_DIR/calls" ]
+rm -f "$STOP_DIR/run/entry-carplayd-menu-starts"
+sh "$STOP_DIR/stop.sh"
+[ ! -e "$STOP_DIR/run/entry-carplayd-usbcfg-hold" ]
+[ ! -e "$STOP_DIR/run/entry-carplayd-usbown" ]
+[ "$(cat "$STOP_DIR/calls")" = "--firewall-cleanup" ]
 # Issue #58: carplayd starts after iDrive at a cold start (one After= line, dbus and network kept).
 [ "$(grep -c '^After=' scripts/deploy/entry-carplay.service)" -eq 1 ]
 grep -q '^After=dbus.service network.target HmiMain3D.service$' scripts/deploy/entry-carplay.service

@@ -5,7 +5,8 @@
 #   * /opt/carplay/carplayd
 #   * /opt/hmi/data/ro/Plugins/EntryCarPlay/ (HMI plugin, manifest, XML, resource zips)
 #   * /var/local/data/CarPlay/carplay.conf (safe defaults: wireless=0, wired=0)
-#   * Optional systemd unit if --with-systemd is passed or <root>/etc/systemd/system exists
+#   * Optional systemd unit if --with-systemd is passed or <root>/etc/systemd/system exists, started
+#     with the car (it runs CarPlay only where iDrive cannot show the CarPlay menu)
 #   * /etc/udev/rules.d/99-ipod_entrycarplay-usbcfg.rules (USB configuration hold and, since
 #     alpha.10, USB ownership for wired CarPlay; inert unless carplayd creates
 #     /run/entry-carplayd-usbcfg-hold or /run/entry-carplayd-usbown), then
@@ -29,6 +30,7 @@ WITH_SYSTEMD="auto"
 KEEP_EXISTING_CONF=0
 WITH_UDEV_RULE=1
 UDEV_RULE_NAME="99-ipod_entrycarplay-usbcfg.rules"
+WANTS_REL="etc/systemd/system/multi-user.target.wants/entry-carplay.service"
 
 usage() {
     cat <<'EOF'
@@ -275,6 +277,17 @@ backup_and_install_file() {
     fi
 }
 
+# Starts the service with the car. It runs CarPlay only where iDrive cannot show the CarPlay menu.
+enable_service() {
+    ensure_dir_tracked "${WANTS_REL%/*}"
+    log_act "enable the service: $R/$WANTS_REL -> ../entry-carplay.service"
+    if [ "$DRY_RUN" -eq 0 ]; then
+        printf 'REMOVE %s\n' "$WANTS_REL" >> "$MANIFEST"
+        rm -f "$R/$WANTS_REL"
+        ln -s ../entry-carplay.service "$R/$WANTS_REL"
+    fi
+}
+
 install_generated_conf() {
     _igc_rel="var/local/data/CarPlay/carplay.conf"
     _igc_dst="$R/$_igc_rel"
@@ -424,6 +437,7 @@ UNIT_SRC="$SCRIPT_DIR/entry-carplay.service"
 if [ "$WITH_SYSTEMD" = "1" ] || { [ "$WITH_SYSTEMD" = "auto" ] && [ -d "$R/etc/systemd/system" ]; }; then
     if [ -f "$UNIT_SRC" ]; then
         backup_and_install_file "$UNIT_SRC" "etc/systemd/system/entry-carplay.service" "0644"
+        enable_service
     fi
 fi
 

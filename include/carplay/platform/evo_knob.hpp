@@ -138,12 +138,16 @@ struct EvoKnobConfig {
     bool use_api_override;
     VmostApi api_override;
     ControllerCoding controller_coding;
+    /// Ask the car for its gear also when the log is not kept: without the iDrive menu nobody else
+    /// tells that reverse is engaged, and the picture would cover the camera (#58).
+    bool follow_gear;
 
     EvoKnobConfig()
         : mode(kInputForward),
           query_older_immediately(false),
           use_api_override(false),
-          controller_coding(defaultControllerCoding()) {}
+          controller_coding(defaultControllerCoding()),
+          follow_gear(false) {}
 };
 
 class EvoKnob {
@@ -215,7 +219,8 @@ public:
 
     /// The log is kept: ask the controller for its touch functions too, once per connection, and
     /// switch its touch reports on when CarPlay takes the screen (#54); ask the car for its gear, once
-    /// per connection (#58). Off: nothing more is sent.
+    /// per connection (#58). Off: nothing more is sent, but for the gear with
+    /// EvoKnobConfig::follow_gear.
     void setLogKept(bool kept);
 
     /// During an active iDrive phone call, COM, MFL telephone and the thumbwheel stay with iDrive.
@@ -300,6 +305,7 @@ private:
     bool owned_;
     bool phone_to_idrive_;
     bool log_kept_;
+    bool follow_gear_;
     bool touchpad_;           // somebody wants the touch surface
     bool touch_reports_due_;  // CarPlay took the screen, the controller was not told yet
 

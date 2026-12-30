@@ -4678,6 +4678,24 @@ TEST_CASE(knobSendsNothingNewWithoutKeptLog) {
     g_fake_vmost = NULL;
 }
 
+// Without the iDrive menu nobody can switch "Keep logs" on, and CarPlay must still leave the camera free.
+TEST_CASE(knobAsksForTheGearWithoutTheMenu) {
+    FakeVmostServer fake;
+    REQUIRE(fake.init());
+    g_fake_vmost = &fake;
+    plat::EvoKnobConfig cfg = fakeKnobConfig();
+    cfg.follow_gear = true;
+    plat::EvoKnob knob;
+    REQUIRE(knob.start(cfg, NULL, NULL));
+    waitFakeGets(fake, 18U);
+    sleepMs(250);
+    knob.stop();
+    CHECK_EQ(std::string(kUsualGets) + kGearGets, sentGets(fake));  // the gear, and nothing else
+    CHECK_EQ(7U, fake.registered.size());
+    CHECK_EQ(7U, fake.deregistered.size());
+    g_fake_vmost = NULL;
+}
+
 // Issue #58: with "Keep logs" the car is asked for its gear, and a missing answer is said once.
 TEST_CASE(knobAsksForTheGearWhileLogIsKept) {
     for (int answered = 0; answered < 2; ++answered) {
@@ -4713,7 +4731,7 @@ TEST_CASE(knobAsksForTheGearWhileLogIsKept) {
         g_knob_log_ms += 20000U;
         sleepMs(150);
         knob.stop();
-        CHECK_EQ(1, countLines(log, "asked the car for its gear (Keep logs is on, #58)"));
+        CHECK_EQ(1, countLines(log, "asked the car for its gear (#58)"));
         CHECK_EQ(answered, countLines(log, "gear box: 3 (03)"));
         CHECK_EQ(1 - answered, countLines(log, "the car did not answer the gear request"));
         CHECK_EQ(std::string(kUsualGets) + kTouchGets + kGearGets, sentGets(fake));

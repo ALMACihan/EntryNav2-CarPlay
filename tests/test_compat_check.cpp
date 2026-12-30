@@ -398,6 +398,8 @@ TEST_CASE(idriveAppSystemIsReadFromIdrivesOwnThreads) {
                                       strlen(files[i][1])));
     }
     CHECK_EQ(static_cast<int>(plat::kIdriveAppsOff), static_cast<int>(plat::idriveAppSystem(root)));
+    CHECK(plat::otherProcessRunning("carplayd", root));
+    CHECK(!plat::otherProcessRunning("tHMI_Remoting", root));  // a thread, not a process
     std::vector<std::string> args;
     args.push_back("-p");
     args.push_back(root + "/70/task/91");

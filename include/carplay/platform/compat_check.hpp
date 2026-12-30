@@ -132,6 +132,9 @@ enum IdriveAppSystem {
 /// Looks for the app system's thread in the running iDrive. Read-only; `proc_root` for tests.
 IdriveAppSystem idriveAppSystem(const std::string& proc_root = "/proc");
 
+/// Whether a process of this name runs, apart from the calling one.
+bool otherProcessRunning(const char* name, const std::string& proc_root = "/proc");
+
 /// OS/hardware probe interface isolated for fakeable host unit testing.
 class CompatSystemOps {
 public:
