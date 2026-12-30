@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -77,9 +78,10 @@ func (n network) dialUnit(ctx context.Context, host string, port int) (net.Conn,
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	vias := []*localIface{nil}
+	var ifs []localIface
 	noCable := false
 	if a, err := netip.ParseAddr(host); err == nil && linkLocal.Contains(a) {
-		ifs, err := n.ifaces()
+		ifs, err = n.ifaces()
 		noCable = err == nil && len(ifs) == 0
 		if len(ifs) > 0 {
 			vias = nil
@@ -125,8 +127,26 @@ func (n network) dialUnit(ctx context.Context, host string, port int) (net.Conn,
 		return nil, api.E(api.ErrSSHClosed, "")
 	case noCable:
 		return nil, api.E(api.ErrNoCable, "")
+	case len(ifs) > 0 && slices.Contains(n.silent(ctx, ifs), netip.MustParseAddr(host)):
+		return nil, api.E(api.ErrSSHClosed, "")
 	}
 	return nil, api.E(api.ErrUnitNotFound, last.Error())
+}
+
+// silent returns the link-local addresses that this computer has a hardware address for. After a
+// connection that ran into its timeout, such a host is there, but drops what comes to the port: a
+// head unit with SSH turned off can do that and still answer a ping.
+func (n network) silent(ctx context.Context, ifs []localIface) []netip.Addr {
+	actx, cancel := context.WithTimeout(ctx, arpTimeout)
+	defer cancel()
+	var out []netip.Addr
+	for _, a := range n.neighbours(actx) {
+		own := slices.ContainsFunc(ifs, func(i localIface) bool { return i.addr == a }) // macOS lists it too
+		if linkLocal.Contains(a) && !own {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func isRefused(err error) bool {

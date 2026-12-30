@@ -131,6 +131,14 @@ func (n network) discover(parent context.Context) (api.Discovery, error) {
 	if parent.Err() != nil {
 		return out, parent.Err()
 	}
+	if len(s.found) == 0 {
+		for _, a := range n.silent(parent, ifs) {
+			// Elsewhere it can be any device, so only where head units are.
+			if slices.ContainsFunc(scanNets, func(p netip.Prefix) bool { return p.Contains(a) }) {
+				s.found[a] = api.Found{Host: a.String()}
+			}
+		}
+	}
 	out.Hosts = s.sorted()
 	return out, nil
 }

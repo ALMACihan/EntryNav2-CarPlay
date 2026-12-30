@@ -5,7 +5,7 @@ package api
 const (
 	ErrNoCable        = "no_cable"          // no interface with a link-local address, unit not reachable
 	ErrUnitNotFound   = "unit_not_found"    // interface is there, nothing answers
-	ErrSSHClosed      = "ssh_closed"        // host answers but refuses the SSH port
+	ErrSSHClosed      = "ssh_closed"        // host is there, but its SSH port is not open
 	ErrAuthFailed     = "auth_failed"       // wrong password
 	ErrHostKeyChanged = "host_key_changed"  // Detail = new fingerprint
 	ErrNotConnected   = "not_connected"     //

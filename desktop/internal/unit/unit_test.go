@@ -98,16 +98,22 @@ func TestLinkLocalErrors(t *testing.T) {
 	for name, c := range map[string]struct {
 		ifs  []localIface
 		err  error
+		arp  []netip.Addr
 		want string
 	}{
-		"no cable": {nil, context.DeadlineExceeded, api.ErrNoCable},
-		"timeout":  {[]localIface{eth}, context.DeadlineExceeded, api.ErrUnitNotFound},
-		"refused":  {[]localIface{eth, eth}, refused, api.ErrSSHClosed},
+		"no cable": {nil, context.DeadlineExceeded, addrs("169.254.1.0"), api.ErrNoCable},
+		"timeout":  {[]localIface{eth}, context.DeadlineExceeded, addrs("169.254.1.9"), api.ErrUnitNotFound},
+		"refused":  {[]localIface{eth, eth}, refused, nil, api.ErrSSHClosed},
+		// The unit is there (it answers a ping), but drops what comes to the SSH port.
+		"dropped": {[]localIface{eth}, context.DeadlineExceeded, addrs("169.254.1.0"), api.ErrSSHClosed},
+		"itself": {[]localIface{{index: 1, name: "eth", addr: netip.MustParseAddr("169.254.1.0")}}, context.DeadlineExceeded,
+			addrs("169.254.1.0"), api.ErrUnitNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cl := testClient(t)
 			cl.net = network{
-				ifaces: func() ([]localIface, error) { return c.ifs, nil },
+				ifaces:     func() ([]localIface, error) { return c.ifs, nil },
+				neighbours: func(context.Context) []netip.Addr { return c.arp },
 				dial: func(_ context.Context, via *localIface, _ string, _ int) (net.Conn, error) {
 					if (via == nil) != (len(c.ifs) == 0) {
 						t.Error("wrong interface")

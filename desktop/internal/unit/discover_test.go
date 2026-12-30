@@ -117,6 +117,8 @@ func TestDiscover(t *testing.T) {
 	}{
 		"no cable": {&fakeNet{}, nil, []api.Found{}, time.Second},
 		"nothing":  {&fakeNet{}, []string{"169.254.7.7"}, []api.Found{}, 7 * time.Second},
+		"drops SSH": {&fakeNet{arp: func(int) []netip.Addr { return addrs("169.254.7.7", "169.254.1.0", "169.254.50.50") }},
+			[]string{"169.254.7.7"}, []api.Found{{Host: "169.254.1.0"}}, 8 * time.Second},
 		"usual address": {&fakeNet{open: addrs("169.254.1.0")}, []string{"169.254.7.7"},
 			[]api.Found{{Host: "169.254.1.0", SSHOpen: true}}, time.Second},
 		"best first": {&fakeNet{open: addrs("169.254.199.98", "169.254.1.0"), refused: addrs("169.254.3.3"),
