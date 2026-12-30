@@ -39,6 +39,8 @@ struct DaemonFileConfig {
     bool wired_firewall_ipv4;         // `wired_firewall_ipv4` (default 0): also iptables
     bool wireless_firewall;           // `wireless_firewall` (default 1, alpha.9; only when wireless=1)
     bool wireless_firewall_ipv4;      // `wireless_firewall_ipv4` (default 1, alpha.9)
+    bool bt_dial;                     // `bt_dial` (default 1; wireless only): call the phone for CarPlay
+    bool bt_dial_takeover;            // `bt_dial_takeover` (default 1): drop BMW Apps' link first
     std::string wired_firewall_ip6tables;  // `wired_firewall_ip6tables` absolute path override
     bool wired_ncm_class_requests;    // `wired_ncm_class_requests` (default 1, visit 9)
     bool wired_ncm_device_mac;        // `wired_ncm_device_mac` (default 1, visit 9)
@@ -106,6 +108,8 @@ struct DaemonFileConfig {
           wired_firewall_ipv4(false),
           wireless_firewall(true),
           wireless_firewall_ipv4(true),
+          bt_dial(true),
+          bt_dial_takeover(true),
           wired_firewall_ip6tables(),
           wired_ncm_class_requests(true),
           wired_ncm_device_mac(true),
