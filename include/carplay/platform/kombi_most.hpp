@@ -340,6 +340,10 @@ private:
     bool resume_after_off_;       // kombi-off removed our fields or met a paused display
     bool paused_by_timeouts_;     // kPhaseStopped only because answers were missing
     uint32_t paused_at_ms_;
+    bool sizes_missing_;          // kPhaseStopped only because the cluster has no fields (yet)
+    bool offered_while_stopped_;  // it offered its display since then
+    unsigned size_retries_;
+    unsigned size_refusals_logged_;
     bool create_sent_;
     bool adds_sent_;
     uint32_t channel_;

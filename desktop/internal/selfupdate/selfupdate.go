@@ -93,8 +93,8 @@ func (u *Updater) platform() string {
 // updatable tells if this build takes part in updates at all.
 func (u *Updater) updatable() bool { return u.current != devVersion && gh.ValidVersion("v"+u.current) }
 
-// Check looks for the newest version of this app.
-func (u *Updater) Check(ctx context.Context, includePrerelease bool) (api.AppUpdate, error) {
+// Check looks for the newest version of this app, test versions included.
+func (u *Updater) Check(ctx context.Context) (api.AppUpdate, error) {
 	res := api.AppUpdate{Current: u.current}
 	if !u.updatable() {
 		return res, nil
@@ -107,7 +107,7 @@ func (u *Updater) Check(ctx context.Context, includePrerelease bool) (api.AppUpd
 	newest := "v" + u.current
 	for _, r := range all {
 		v, ok := strings.CutPrefix(r.TagName, tagPrefix)
-		if !ok || r.Draft || !gh.ValidVersion(v) || (isPre(r) && !includePrerelease) || semver.Compare(v, newest) <= 0 {
+		if !ok || r.Draft || !gh.ValidVersion(v) || semver.Compare(v, newest) <= 0 {
 			continue
 		}
 		if _, ok := r.Asset(FileName(u.platform(), v[1:])); !ok {

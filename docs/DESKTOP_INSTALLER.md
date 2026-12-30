@@ -3,7 +3,7 @@
 A desktop app that installs, updates and removes `EntryNav2-CarPlay` on the head unit over an ENET cable, without a terminal.
 
 > [!NOTE]
-> **This app is a beta.** A first install with the macOS app worked in our F20. Updating and removing with the app, and the Windows and Linux versions, have not been tested in a car yet. The proven way is still the [installation over SSH](../README.md#installation).
+> **Not everything has been tested in a car yet.** A first install with the macOS app worked in our F20. Updating and removing with the app, and the Windows and Linux versions, have not been tested in a car yet. The proven way is still the [installation over SSH](../README.md#installation).
 
 The [installation video](https://youtu.be/QbVBfGoI7BE) shows the app step by step.
 
@@ -81,7 +81,7 @@ If the connection is lost during the installation, do not restart the head unit.
 
 ## App updates
 
-**About > Check for updates** looks for a new version of the app itself. The app checks the signature of the update, replaces itself and starts again.
+At every start the app looks for a new version of itself, test versions included, and shows a button at the top when there is one. This needs internet. **App updates** at the bottom looks again. The app checks the signature of the update, replaces itself and starts again.
 
 If it says that it cannot update itself here, move it to a normal folder (on macOS: Applications), or download the new version by hand.
 

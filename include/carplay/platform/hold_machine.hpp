@@ -62,6 +62,7 @@ static const unsigned kTextConnecting = 2U;
 static const unsigned kTextRebootForBt = 3U;
 static const unsigned kTextUsbError = 4U;
 static const unsigned kTextTrustPrompt = 5U;
+static const unsigned kTextWifiError = 68U;
 static const unsigned kImgEntryIcon = 55001U;
 static const unsigned kImgSpinFirst = 55010U;
 static const unsigned kSpinFrames = 8U;
@@ -73,6 +74,7 @@ static const unsigned kTextRowOpen = 14U;
 static const unsigned kTextRowRebootForBt = 18U;
 static const unsigned kTextRowUsbError = 19U;
 static const unsigned kTextRowTrustPrompt = 28U;
+static const unsigned kTextRowWifiError = 69U;
 static const unsigned kAutostartModel = 34U;
 static const unsigned kUsbCableModel = 38U;
 static const unsigned kKeepLogsModel = 41U;
@@ -269,6 +271,8 @@ static const int kScreenUnknown = -1;
 static const int kOurScreensFrom = 50000;
 // hmi.graphicalContext visibleContext of iDrive's FM station page (auto-raised by AF tuner).
 static const int kRadioStationScreen = 523;
+// The same for DAB: iDrive opened it when Siri closed while the car's radio played (#32).
+static const int kDabStationScreen = 883;
 // hmi.graphicalContext visibleContext of iDrive's Media/Radio menu (auto-raised when audio leaves FM).
 static const int kMediaMenuScreen = 20;
 // iDrive's audio source popup after a MEDIA press. It takes the controller, CarPlay stays visible under it.
@@ -431,6 +435,7 @@ private:
                phone_warning_;
     }
     bool ringStaysInCarPlay() const;
+    bool callStaysInCarPlay() const;
     void notePhoneWarning();
     void stepCall(bool covered, long now);
     void updatePopupPeek(bool covered, bool overlay, long now);
@@ -485,6 +490,7 @@ private:
     long call_held_since_;  // CarPlay has had the controller in this call since then; -1 = not
     int ring_tries_;
     bool ring_attempt_;   // the attempt in progress began while it rang
+    bool popup_holds_;    // our popup took the controller from the call screen, which has not come back
     bool ring_refused_;   // iDrive keeps its answer / decline popup: let the driver see it
     bool phone_warning_;  // iDrive's phone warning, raised by a key meant for CarPlay, is being closed
     long now_;  // of the latest call that carried a time

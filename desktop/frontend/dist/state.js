@@ -12,7 +12,7 @@ export var S = {
   channels: { stable: true, beta: false, prerelease: false },
   compatTag: '', reports: {},
   op: null, note: '', logsPath: '', keepSettings: true,
-  appPre: false, appUpdate: null, appError: null, appChecking: false, appChecked: false,
+  appUpdate: null, appError: null, appChecking: false, appChecked: false,
   open: {} // which <details> are open, by id
 };
 

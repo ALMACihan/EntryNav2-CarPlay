@@ -3,7 +3,7 @@ import { REPO, parseError, installAction } from './lib.js';
 import {
   S, busy, changesCar, defaultTag, errorTitle, findRelease, has, linkText, lostResult, running, save, t, verdict, versionText
 } from './state.js';
-import { $, button, check, details, errorBody, h, link, markdown, message, openDialog, para, say, stillWritable } from './ui.js';
+import { $, button, details, errorBody, h, link, markdown, message, openDialog, para, say, stillWritable } from './ui.js';
 import { drawOpActions, drawOpSteps, render } from './views.js';
 
 function app() { return window.go.main.App; }
@@ -350,7 +350,7 @@ export function checkAppUpdate(silent) {
   S.appError = null;
   S.appChecking = true;
   render();
-  return app().CheckAppUpdate(S.appPre).then(function (u) {
+  return app().CheckAppUpdate().then(function (u) {
     if (ask !== updateAsk) return;
     S.appUpdate = u && u.available ? u : null;
     S.appChecked = true;
@@ -382,11 +382,6 @@ export function openAboutDialog() {
       !u && S.appChecked && !S.appError && para(t('about.current')),
       u && u.prerelease && h('p', { 'class': 'warn-text' }, t('versions.pre')),
       u && u.notes && details('app-notes', t('versions.notes'), markdown(u.notes), true),
-      check('app-pre', t('about.pre'), S.appPre, function (on) {
-        S.appPre = on;
-        save('appPrerelease', on ? '1' : '0');
-        checkAppUpdate(false);
-      }, running()),
       para(t('about.disclaimer'), 'hint'),
       h('p', null, link('repo-dlg', t('common.openRepo'), REPO))
     ],

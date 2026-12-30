@@ -1122,10 +1122,10 @@ TEST_CASE(activeCallTakesTheControllerBack) {
     REQUIRE(r.io.popups.size() == 1U);
     CHECK(r.io.popups[0]);
     CHECK_EQ(0U, r.holdsAsked());
-    CHECK(!r.hold.pictureOnTop(r.io.service));
-    // iDrive gives the focus to our blank state: only now does the picture return.
+    // Our popup has the controller, so nothing pressed reaches the call: no black screen (#66).
+    CHECK(r.hold.pictureOnTop(r.io.service));
     r.hold.carPlayFocus(true);
-    CHECK_EQ(1U, r.count("popup 0"));
+    CHECK_EQ(0U, r.count("popup 1"));
     CHECK(r.hold.pictureOnTop(r.io.service));
     REQUIRE(r.io.popups.size() == 2U);
     CHECK(!r.io.popups[1]);
@@ -1136,8 +1136,57 @@ TEST_CASE(activeCallFocusAndScreenInEitherOrder) {
     r.hold.callChanged(true, 102L);
     r.hold.carPlayFocus(false);
     r.hold.screenChanged(plat::kActiveCallsScreen);
-    CHECK_EQ(1U, r.count("popup 1"));
-    CHECK(!r.hold.pictureOnTop(r.io.service));
+    CHECK_EQ(1U, r.popupsOpened());
+    CHECK_EQ(0U, r.count("popup 1"));
+    CHECK(r.hold.pictureOnTop(r.io.service));
+}
+
+// app.log of 2026-12-29 (#66): twice in one call CarPlay was gone for 1.7 to 2 s, until iDrive gave the
+// controller back.
+TEST_CASE(activeCallLeavesNoBlackScreenWhileTheControllerIsAsked) {
+    CallRig r;
+    for (long at = 133L; at <= 143L; at += 10L) {
+        r.hold.callChanged(true, at);
+        r.callScreen(plat::kActiveCallsScreen);
+        r.hold.screenChanged(50004);  // our own popup
+        r.poll(at);
+        CHECK(r.hold.pictureOnTop(r.io.service));
+        r.poll(at + 1L);  // asked, popup closed: the focus follows within the second
+        CHECK(r.hold.pictureOnTop(r.io.service));
+        r.hold.carPlayFocus(true);
+        r.poll(at + 2L);
+        CHECK(r.hold.pictureOnTop(r.io.service));
+    }
+    CHECK_EQ(2U, r.holdsAsked());
+    CHECK_EQ(0U, r.count("popup 1"));
+}
+
+// A press must never reach a call screen that CarPlay covers: it would end the call (#24).
+TEST_CASE(activeCallScreenWithTheControllerIsAlwaysShown) {
+    for (int i = 0; i < 4; ++i) {
+        CallRig r;
+        r.hold.callChanged(true, 102L);
+        r.callScreen(plat::kActiveCallsScreen);
+        if (i == 0) {  // iDrive's screen pushes our popup away
+            r.hold.screenChanged(50004);
+            r.hold.screenChanged(plat::kActiveCallsScreen);
+        } else if (i == 1) {  // iDrive refuses and shows its screen again
+            r.hold.screenChanged(50004);
+            r.poll(102L);
+            r.poll(103L);
+            r.hold.screenChanged(plat::kActiveCallsScreen);
+        } else if (i == 2) {  // refused without a word
+            r.hold.screenChanged(50004);
+            r.poll(102L);
+            r.poll(103L);
+            r.poll(104L);
+        } else {  // our popup never came
+            r.poll(102L);
+            r.poll(103L);
+        }
+        CHECK(!r.hold.pictureOnTop(r.io.service));
+        CHECK_EQ(1U, r.count("popup 1"));
+    }
 }
 
 TEST_CASE(activeCallAsksUnderOurPopupThenStaysAside) {
@@ -1147,7 +1196,9 @@ TEST_CASE(activeCallAsksUnderOurPopupThenStaysAside) {
     bool under_popup = false;
     for (long t = 102L; t < 400L; ++t) {
         r.poll(t);
-        CHECK(!r.hold.pictureOnTop(r.io.service));  // never over a call screen with the focus
+        if (t > 103L) {
+            CHECK(!r.hold.pictureOnTop(r.io.service));  // never over a call screen with the focus
+        }
         if (!r.io.popups.empty() && r.io.popups.back()) {
             r.hold.screenChanged(50006);  // our own popup
         } else {
@@ -1186,10 +1237,11 @@ TEST_CASE(activeCallReclaimsWhen508DisplacesOwnPopupOrCdsRepeats) {
         r.hold.callChanged(true, 874L);
         r.callScreen(plat::kActiveCallsScreen);
         CHECK_EQ(1U, r.popupsOpened());
-        CHECK(!r.hold.pictureOnTop(r.io.service));
         r.hold.screenChanged(50004);
         r.poll(874L);
+        CHECK(r.hold.pictureOnTop(r.io.service));
         r.hold.screenChanged(plat::kActiveCallsScreen);  // 508 displaces our popup
+        CHECK(!r.hold.pictureOnTop(r.io.service));
         r.poll(875L);
         CHECK_EQ(1U, r.holdsAsked());
         r.poll(876L);
@@ -1211,15 +1263,14 @@ TEST_CASE(activeCallReclaimsWhen508DisplacesOwnPopupOrCdsRepeats) {
         r.hold.callChanged(true, 893L);
         r.hold.carPlayFocus(false);
         r.poll(893L);
-        CHECK_EQ(1U, r.count("popup 1"));
         CHECK_EQ(1U, r.popupsOpened());
-        CHECK(!r.hold.pictureOnTop(r.io.service));
+        CHECK(r.hold.pictureOnTop(r.io.service));
         r.hold.screenChanged(50004);
         r.poll(894L);
         CHECK_EQ(1U, r.holdsAsked());
         r.hold.carPlayFocus(true);
         CHECK(r.hold.pictureOnTop(r.io.service));
-        CHECK_EQ(1U, r.count("popup 0"));
+        CHECK_EQ(0U, r.count("popup 1"));
     }
 
     // 3. Refused try 1 where iDrive does not re-emit 508 after our popup closes (screen_ stays
@@ -1231,7 +1282,9 @@ TEST_CASE(activeCallReclaimsWhen508DisplacesOwnPopupOrCdsRepeats) {
         r.hold.screenChanged(50004);
         for (long t = 102L; t < 130L; ++t) {
             r.poll(t);
-            CHECK(!r.hold.pictureOnTop(r.io.service));
+            if (t > 103L) {
+                CHECK(!r.hold.pictureOnTop(r.io.service));
+            }
         }
         CHECK_EQ(static_cast<size_t>(plat::HoldMachine::kCallReclaims), r.popupsOpened());
         CHECK_EQ(static_cast<size_t>(plat::HoldMachine::kCallReclaims), r.holdsAsked());
@@ -2352,6 +2405,7 @@ TEST_CASE(testHmiPluginStopEscalationAndPidGuard) {
             const char* dargv[] = {
                 carplayd_bin.c_str(),
                 "--no-ilm-size",
+                "--no-wireless",  // no connection at all: this machine has no MFi chip
                 "--no-video",
                 "--no-audio",
                 "--no-input",
@@ -3771,8 +3825,27 @@ TEST_CASE(pluginShowsDdpRebootPromptWhenMarkerPresent) {
     CHECK(saw_entry_trust);
     CHECK(saw_row_trust);
 
-    // Pressing the Start/Error row while in "usb_error" must stop and relaunch CarPlay.
-    {
+    // "wifi_error": the menu says that the connection failed and names the cable.
+    char wifi_state[64];
+    snprintf(wifi_state, sizeof(wifi_state), "wifi_error %d 0\n", static_cast<int>(getpid()));
+    REQUIRE(plat::writeFileAtomic(
+        state_file, reinterpret_cast<const uint8_t*>(wifi_state), strlen(wifi_state)));
+    mock_env.updated_text_models.clear();
+    invokeRunnableObj(mock_env.posted_runnables[1]);
+    bool saw_entry_wifi = false;
+    bool saw_row_wifi = false;
+    for (size_t i = 0U; i < mock_env.updated_text_models.size(); ++i) {
+        saw_entry_wifi = saw_entry_wifi ||
+                         mock_env.updated_text_models[i] == plat::rhmi::kTextWifiError;
+        saw_row_wifi = saw_row_wifi ||
+                       mock_env.updated_text_models[i] == plat::rhmi::kTextRowWifiError;
+    }
+    CHECK(saw_entry_wifi);
+    CHECK(saw_row_wifi);
+
+    // Pressing the Start/Error row while in "usb_error" or "wifi_error" must stop and relaunch CarPlay.
+    static const char* const kRestartStates[] = {"usb_error", "wifi_error"};
+    for (size_t n = 0U; n < 2U; ++n) {
         const std::string self_exe = g_argv0_exe;
         plat::EntryCarPlayTestOptions restart_opts = opts;
         restart_opts.service_bin = self_exe.c_str();
@@ -3803,16 +3876,16 @@ TEST_CASE(pluginShowsDdpRebootPromptWhenMarkerPresent) {
         REQUIRE(mock_env.posted_runnables.size() == 2U);
         void* status_run = mock_env.posted_runnables[1];
 
-        // 1. Start mock daemon (--service), then write "usb_error <pid> 0"
+        // 1. Start mock daemon (--service), then write "<error> <pid> 0"
         CHECK(mock_env.invokeAction(plat::rhmi::kActStart));
         const pid_t pid1 = waitForMockPidInLog(service_log, 0, 2000);
         REQUIRE(pid1 > 1);
-        snprintf(usb_err_state, sizeof(usb_err_state), "usb_error %d 0\n",
+        snprintf(usb_err_state, sizeof(usb_err_state), "%s %d 0\n", kRestartStates[n],
                  static_cast<int>(pid1));
         REQUIRE(plat::writeFileAtomic(
             state_file, reinterpret_cast<const uint8_t*>(usb_err_state), strlen(usb_err_state)));
 
-        // 2. Click Start row while in usb_error -> initiates stop, then relaunches once stopped.
+        // 2. Click Start row in that state -> initiates stop, then relaunches once stopped.
         CHECK(mock_env.invokeAction(plat::rhmi::kActStart));
         CHECK(plat::pathExists(stop_file));
         sleepMs(55);
@@ -6121,7 +6194,7 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         removeTempDir(dir);
     }
 
-    // Subcase E: pre-2019 firmware -> logs once, never calls getHmiProcUnit.
+    // Subcase E: 2018 firmware -> works too; voice_key_off leaves the key to iDrive.
     {
         const std::string dir = makeTempDir("hmi_voice_pre2019");
         const std::string state_file = dir + "/state";
@@ -6144,6 +6217,7 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         opts.voice_api = &vapi;
         set_api(&api, dir.c_str(), "test-voice-pre19", state_file.c_str(), &opts);
 
+        REQUIRE(plat::writeFileAtomic(dir + "/voice_key_off", NULL, 0U));
         int dummy = 0;
         void* app = info->create(&dummy, "EntryCarPlay", &dummy, &dummy);
         REQUIRE(app != NULL);
@@ -6155,12 +6229,12 @@ TEST_CASE(hmiVoiceListenerLogsEachFailurePathOnce) {
         venv.on_hmi_thread = false;
 
         CHECK_EQ(0, venv.get_proc_unit_calls);
-        const std::string log = readAppLogText(dir);
-        CHECK_EQ(static_cast<size_t>(1U), countText(log, "voice_key: pre-2019 firmware (20181115)"));
+        CHECK_EQ(static_cast<size_t>(1U),
+                 countText(readAppLogText(dir), "voice_key: switched off by hand (voice_key_off)"));
         info->destroy(app);
 
-        // #32: the driver may try it there, with a file.
-        REQUIRE(plat::writeFileAtomic(dir + "/voice_key_2018", NULL, 0U));
+        // #32: without that file it runs on software of 2018 as well.
+        REQUIRE(remove((dir + "/voice_key_off").c_str()) == 0);
         mock_env.posted_runnables.clear();
         app = info->create(&dummy, "EntryCarPlay", &dummy, &dummy);
         REQUIRE(app != NULL);

@@ -276,6 +276,69 @@ TEST_CASE(safeModeCrashLoopGuardLifecycle) {
     removeTempDir(dir);
 }
 
+/// What a freshly started carplayd says about its connection, with carplay.conf and the menu as given.
+/// The state file cannot be written, so it ends by itself before it touches Bluetooth or USB.
+std::string startOutput(const std::string& conf, bool usb_ticked, const char* extra_arg) {
+    const std::string dir = makeTempDir("daemon_menu");
+    const std::string conf_path = plat::joinPath(dir, "carplay.conf");
+    std::string text;
+    if (plat::writeFileAtomic(conf_path, reinterpret_cast<const uint8_t*>(conf.data()), conf.size()) &&
+        (!usb_ticked || plat::writeFileAtomic(plat::joinPath(dir, "usb"), NULL, 0U))) {
+        std::vector<std::string> args;
+        const char* const fixed[] = {"--no-video", "--no-audio", "--no-input", "--no-control",
+                                     "--no-ilm-size", "--state-file", "/dev/null/no/state"};
+        args.push_back("--data-dir");
+        args.push_back(dir);
+        args.push_back("--runtime-dir");
+        args.push_back(dir);
+        args.push_back("--config");
+        args.push_back(conf_path);
+        args.insert(args.end(), fixed, fixed + sizeof(fixed) / sizeof(fixed[0]));
+        if (extra_arg != NULL) {
+            args.push_back(extra_arg);
+        }
+        std::string out;
+        plat::CommandReport rep;
+        plat::runCommand(siblingDaemonPath(), args, out, 2000, &rep);
+        text = rep.text;
+    }
+    removeTempDir(dir);
+    return text;
+}
+
+// "USB cable instead of wireless" unticked has to mean wireless, without an edit of carplay.conf over
+// SSH. The default coprocessor is only used when a connection is on, so its line shows that one is.
+TEST_CASE(menuAloneSwitchesWirelessOn) {
+#ifdef _WIN32
+    return;
+#else
+    const std::string on = "CarPlay: mfi_i2c not configured, using default";
+    const std::string by_menu = "wireless CarPlay is on";
+    const std::string installed = "enabled=1\nwireless=0\nwired=0\n";  // as install.sh writes it
+
+    std::string text = startOutput(installed, false, NULL);
+    CHECK(text.find(on) != std::string::npos);
+    CHECK(text.find(by_menu) != std::string::npos);
+    text = startOutput("", false, NULL);
+    CHECK(text.find(on) != std::string::npos);
+    CHECK(text.find(by_menu) != std::string::npos);
+
+    // Ticked: the cable, and only that.
+    text = startOutput(installed, true, NULL);
+    CHECK(text.find("forcing wired=1 wireless=0") != std::string::npos);
+    CHECK(text.find(by_menu) == std::string::npos);
+    // The cable switched on in carplay.conf stays the cable.
+    text = startOutput("wireless=0\nwired=1\n", false, NULL);
+    CHECK(text.find(on) != std::string::npos);
+    CHECK(text.find(by_menu) == std::string::npos);
+    // The command line has the last word.
+    text = startOutput(installed, false, "--no-wireless");
+    CHECK(!text.empty());
+    CHECK(text.find(on) == std::string::npos);
+    CHECK(text.find(by_menu) == std::string::npos);
+#endif
+}
+
 TEST_CASE(safeModeDaemonBinaryKillSwitchAndCrashGuard) {
 #ifdef _WIN32
     return;

@@ -479,6 +479,34 @@ TEST_CASE(holdMachineFmRadioAfWinBackAndOwnPopupCleanup) {
         CHECK_EQ(std::string("hide"), io.sends.back());
     }
 
+    // 1b. The DAB station list, in the order of a car's log (#32): the screen first, then the focus.
+    for (int key = 0; key < 2; ++key) {
+        RecordingHoldIo io;
+        HoldMachine hm(io);
+        hm.showAndHold("open", 10L);
+        hm.carPlayVisible(true, 10L);
+        hm.carPlayFocus(true);
+        hm.poll(io.svc, 11L);
+        io.events.clear();
+        io.sends.clear();
+        io.has_hard_key = key == 1;
+        io.hard_key_age_s = 2L;
+        hm.screenChanged(kDabStationScreen);
+        hm.carPlayFocus(false);
+        hm.carPlayVisible(false, 20L);
+        hm.poll(io.svc, 20L);
+        hm.poll(io.svc, 21L);
+        if (key == 0) {
+            REQUIRE(!io.events.empty());
+            CHECK_EQ(rhmi::kEvHoldCarPlay, io.events[0]);
+            CHECK(io.sends.empty());
+        } else {  // the driver went to the radio
+            CHECK(io.events.empty());
+            REQUIRE(!io.sends.empty());
+            CHECK_EQ(std::string("hide"), io.sends.back());
+        }
+    }
+
     // 2. Own popup closed immediately when blank state shows underneath, and never treated as iDrive popup.
     {
         RecordingHoldIo io;

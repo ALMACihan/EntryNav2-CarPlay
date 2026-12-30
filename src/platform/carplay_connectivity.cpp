@@ -299,6 +299,7 @@ CarPlayConnectivity::CarPlayConnectivity(Reactor& reactor, pairing::RandomSource
       pending_wired_start_session_(false),
       wired_bridge_busy_(false),
       wired_gave_up_(false),
+      wireless_wifi_failed_(false),
       wired_permanent_giveup_(false),
       wired_trust_prompt_active_(false),
       wired_backoff_(),
@@ -500,6 +501,7 @@ bool CarPlayConnectivity::start(SessionServer& server,
     wired_bridge_busy_ = false;
     handleUsbTrustPromptChanged(false);
     wired_gave_up_ = false;
+    wireless_wifi_failed_ = false;
     wired_permanent_giveup_ = false;
     wired_short_sessions_ = 0U;
     wired_session_started_ms_ = -1;
@@ -1054,6 +1056,7 @@ void CarPlayConnectivity::onAirPlaySessionStarted() {
         wired_bus_backoff_.reset();
         wired_gave_up_ = false;
     }
+    wireless_wifi_failed_ = false;
     const bool entering_active = (state_ != kConnActiveSession);
     if (entering_active && active_mode_ == kActiveWired) {
         wired_session_started_ms_ = reactor_.now() / 1000000LL;
@@ -1230,7 +1233,7 @@ void CarPlayConnectivity::handleWirelessIap2Ready() {
 
     std::string err;
     if (!wifi_ap_.start(config_.wifi_ap_config, &err)) {
-        teardownWirelessSession("WifiAp start failed: " + err, true);
+        failWirelessWifi("WifiAp start failed: " + err);
         return;
     }
     // alpha.9: the backend is resolved in start(): open the hole on the AP interface before the
@@ -1485,7 +1488,7 @@ void CarPlayConnectivity::handleWifiApFailed(const std::string& reason) {
         return;
     }
     if (active_mode_ == kActiveWireless) {
-        teardownWirelessSession("Wi-Fi AP failed: " + reason, true);
+        failWirelessWifi("Wi-Fi AP failed: " + reason);
     }
 }
 
@@ -1505,7 +1508,12 @@ void CarPlayConnectivity::handleWifiStationDisconnected(const std::string& mac) 
         wireless_station_seen_ &&
         wifi_ap_.connectedStations().empty() &&
         (state_ == kConnWirelessWaitingAirPlay || state_ == kConnActiveSession)) {
-        teardownWirelessSession("Wi-Fi station disconnected: " + mac, true);
+        const std::string reason = "Wi-Fi station disconnected: " + mac;
+        if (state_ == kConnActiveSession) {
+            teardownWirelessSession(reason, true);  // it worked until now: out of range, or parked
+        } else {
+            failWirelessWifi(reason);
+        }
     }
 }
 
@@ -1524,6 +1532,11 @@ void CarPlayConnectivity::handleMdnsRenamed(const std::string& old_name,
 
 void CarPlayConnectivity::handleMdnsError(DnsServiceErrorType code, const std::string& message) {
     CARPLAY_LOG_WARN(kTag, "mDNS error (%d): %s", static_cast<int>(code), message.c_str());
+}
+
+void CarPlayConnectivity::failWirelessWifi(const std::string& reason) {
+    wireless_wifi_failed_ = true;
+    teardownWirelessSession(reason, true);
 }
 
 void CarPlayConnectivity::teardownWirelessSession(const std::string& reason, bool is_failure) {
@@ -2107,7 +2120,7 @@ void CarPlayConnectivity::handleTimer(uint32_t timer_id) {
                                      : config_.handoff_timeout_ms;
         if (now_ms - state_entered_ms_ >= limit_ms) {
             if (active_mode_ == kActiveWireless) {
-                teardownWirelessSession("wireless handoff timeout", true);
+                failWirelessWifi("wireless handoff timeout");
             } else if (active_mode_ == kActiveWired) {
                 teardownWiredSession("wired handoff timeout", true, true);
             }

@@ -169,13 +169,19 @@ public:
 
 class MockWlanCtrl : public plat::IWlanController {
 public:
-    MockWlanCtrl() : listener_(NULL), enable_calls(0), restore_calls(0) {}
+    MockWlanCtrl() : listener_(NULL), enable_ok(true), enable_calls(0), restore_calls(0) {}
     virtual void setListener(plat::WlanControllerListener* listener) { listener_ = listener; }
     virtual bool isAvailable() const { return true; }
     virtual bool isBusy() const { return false; }
     virtual bool beginEnable(unsigned /*timeout_ms*/, std::string* /*error_out*/ = NULL) {
         ++enable_calls;
         plat::WlanRequestResult r;
+        if (!enable_ok) {
+            if (listener_ != NULL) {
+                listener_->onWlanEnableResult(false, r, "no wlan0");
+            }
+            return true;
+        }
         r.connected = true;
         r.state_before = 0;
         r.sent = true;
@@ -195,6 +201,7 @@ public:
         return true;
     }
     plat::WlanControllerListener* listener_;
+    bool enable_ok;
     int enable_calls;
     int restore_calls;
 };
@@ -599,6 +606,7 @@ TEST_CASE(wirelessHandoffTimeoutTearsDownApAndReturnsToWaiting) {
     CHECK_EQ(plat::kConnWirelessWaitingAirPlay, conn.state());
     CHECK_EQ(plat::kWifiApRunning, conn.wifiAp().state());
     CHECK_EQ(1, mock_wlan.enable_calls);
+    CHECK(!conn.wirelessWifiFailed());
 
     // Advance fake clock past handoff_timeout_ms (200 ms) and pump reactor timer -> AP must be restored!
     g_fake_now_ns += 250LL * 1000000LL;
@@ -612,6 +620,93 @@ TEST_CASE(wirelessHandoffTimeoutTearsDownApAndReturnsToWaiting) {
     // CarPlay never ran: the calls go on, but are not counted anew.
     CHECK(!mock_bt.calls_paused);
     CHECK_EQ(0, mock_bt.fresh_calls);
+    CHECK(conn.wirelessWifiFailed());
+
+    // The next attempt does not hide it; a session that starts does.
+    mock_bt.connectPeer(peer);
+    CHECK(conn.wirelessWifiFailed());
+    conn.onAirPlaySessionStarted();
+    CHECK(!conn.wirelessWifiFailed());
+
+    conn.stop();
+    server.stop();
+}
+
+TEST_CASE(wirelessWithoutWifiAccessPointIsReported) {
+    g_fake_now_ns = 20000000000LL;
+    plat::Reactor reactor(&fakeClockNs);
+    REQUIRE(reactor.init());
+    plat::OsRandomSource rng;
+    pairing::Identity id;
+    REQUIRE(pairing::generateIdentity(rng, id));
+    pairing::InMemoryPairingStore store;
+    info::AirPlayConfig ap_cfg = info::bmwEntryNav2_800x480(false);
+    NoopSessionListener sl;
+    NoopMediaHandler mh;
+    plat::SessionServerConfig scfg;
+    scfg.control_port = 0U;
+    plat::SessionServer server(reactor, ap_cfg, id, store, rng, sl, mh, NULL, scfg);
+    REQUIRE(server.start(plat::Address::ipv4Loopback(0U)));
+
+    plat::CarPlayConnectivity conn(reactor, rng);
+    RecordingConnListener listener;
+    MockBtTransport mock_bt;
+    MockAuthProvider mock_auth;
+    MockWlanCtrl mock_wlan;
+    mock_wlan.enable_ok = false;
+    MockApReader mock_ap_reader;
+    MockHostapdCtrl mock_ctrl;
+
+    conn.setListener(&listener);
+    conn.setBtTransportForTest(&mock_bt);
+    conn.setIap2AuthProvider(&mock_auth);
+    conn.wifiAp().setWlanControllerForTest(&mock_wlan);
+    conn.wifiAp().setAccessPointReaderForTest(&mock_ap_reader);
+    conn.wifiAp().setHostapdCtrlForTest(&mock_ctrl);
+    conn.wifiAp().setNativeCapabilityForTest(1);
+
+    plat::CarPlayConnectivityConfig ccfg;
+    ccfg.enable_wireless = true;
+    ccfg.iap2_tick_interval_ms = 20;
+    ccfg.handoff_timeout_ms = 200;
+    ccfg.start_mdns_on_wireless = false;
+    ccfg.wifi_ap_config.backend = plat::kWifiApBackendNative;
+    REQUIRE(conn.start(server, ap_cfg, id, ccfg));
+
+    plat::BtAddr peer;
+    REQUIRE(plat::BtAddr::parse("AA:BB:CC:DD:EE:02", peer));
+    mock_bt.connectPeer(peer);
+
+    // Complete detect + SYN/ACK + Ident + Auth -> brings up AP -> kConnWirelessWaitingAirPlay.
+    mock_bt.rx(Bytes(iap2::kDetectSequence, iap2::kDetectSequence + iap2::kDetectSequenceBytes));
+    iap2::LinkPacket acc_syn;
+    REQUIRE(iap2::LinkPacket::decode(&mock_bt.tx[iap2::kDetectSequenceBytes],
+                                     mock_bt.tx.size() - iap2::kDetectSequenceBytes, acc_syn));
+    iap2::SynPayload dev_syn;
+    dev_syn.sessions.push_back(iap2::SynSession(10U, iap2::kSessionTypeControl, 2U));
+    iap2::LinkPacket syn_ack;
+    syn_ack.control = static_cast<uint8_t>(iap2::kCtrlSyn | iap2::kCtrlAck);
+    syn_ack.seq = 10U;
+    syn_ack.ack = acc_syn.seq;
+    REQUIRE(dev_syn.encode(syn_ack.payload));
+    Bytes raw_syn_ack;
+    REQUIRE(syn_ack.encode(raw_syn_ack));
+    mock_bt.rx(raw_syn_ack);
+
+    uint8_t dev_seq = 10U;
+    mock_bt.rx(buildPeerFramePacket(dev_seq, acc_syn.seq, 10U, iap2::msg::kStartIdentification));
+    mock_bt.rx(buildPeerFramePacket(dev_seq, acc_syn.seq, 10U, iap2::msg::kIdentificationAccepted));
+    mock_bt.rx(buildPeerFramePacket(dev_seq, acc_syn.seq, 10U, iap2::msg::kRequestAuthenticationCertificate));
+    iap2::ParameterList chal;
+    chal.addRaw(iap2::param::kAuthChallengeData, Bytes(16U, 0x11U));
+    mock_bt.rx(buildPeerFramePacket(dev_seq, acc_syn.seq, 10U,
+                                    iap2::msg::kRequestAuthenticationChallengeResponse, chal));
+    mock_bt.rx(buildPeerFramePacket(dev_seq, acc_syn.seq, 10U, iap2::msg::kAuthenticationSucceeded));
+
+    CHECK_EQ(1, mock_wlan.enable_calls);
+    CHECK_EQ(plat::kConnWaiting, conn.state());
+    CHECK_EQ(plat::kActiveNone, conn.activeTransport());
+    CHECK(conn.wirelessWifiFailed());
 
     conn.stop();
     server.stop();
