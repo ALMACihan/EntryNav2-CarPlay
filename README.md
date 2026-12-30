@@ -33,7 +33,7 @@ No MMI box and no extra screen. Runs alongside the car's own Bluetooth and [`Ent
 
 - **USB CarPlay:** works on the reference car, with the controller, steering wheel buttons and reversing camera.
 - **Displays:** supports `6.5"` (`800×480`), `8.8"` (`1280×480`), and `10.25"` (`1440×540`) EntryNav2 screens automatically.
-- **Wireless CarPlay:** built in, but still being tested. Needs a head unit with Wi-Fi.
+- **Wireless CarPlay:** built in, but still being tested. Needs a head unit with Wi-Fi. From `v0.4.5-beta.3` the head unit calls the iPhone itself. My BMW can lose its connection to the car meanwhile.
 - **Wireless CarPlay dongles:** experimental support for 2-in-1 USB dongles, off by default. Not every dongle works: see [Before you buy a dongle](#before-you-buy-a-dongle).
 - **Sound:** music and calls play through the car's own Bluetooth. CarPlay can also play directly on the car's speakers, which is experimental and off by default.
 - **Phone calls:** answer or decline with the iDrive controller or the telephone key on the steering wheel. With Bluetooth sound, iDrive's own call screen can show over CarPlay for a moment.
