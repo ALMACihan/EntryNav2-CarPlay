@@ -167,7 +167,9 @@ bool clusterMapChange(const RouteGraph& graph, const ClusterManeuver& shown, Rou
     add32(marker, kNoId);  // no picture of its own
     add16(marker, 0U);     // turned by
     change.ahead.push_back(model(kControlMethod, graph.handle(), kMarkerId + n, kMarkerType, kMarkerVariant, marker));
-    std::vector<uint8_t> detail(1U, kDetailKind);
+    std::vector<uint8_t> detail;
+    detail.reserve(5U);  // also keeps GCC 15 from seeing a write past the end (-Warray-bounds)
+    detail.push_back(kDetailKind);
     add32(detail, kPictureId + n);
     change.ahead.push_back(model(kDetailMethod, graph.handle(), kDetailId + n, kDetailType, kDetailVariant, detail));
 
